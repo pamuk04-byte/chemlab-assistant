@@ -76,21 +76,31 @@ with tab_peaks:
         }), hide_index=True, width="stretch")
         st.caption("1500 cm⁻¹ altı parmak izi bölgesidir: atamalar tek başına güvenilir değildir.")
 
-with tab_rep:
+# ---------------- Rapor ----------------
+# Fragment: "PDF oluştur"a basınca yalnızca bu bölüm yeniden çalışır. Böylece sayfa baştan
+# çizilmez, açık sekme ilk sekmeye dönmez ve sunucuda işlem daha hızlı biter.
+@st.fragment
+def _report_section(res, default_name):
     st.subheader("PDF lab raporu")
     c1, c2 = st.columns(2)
     info = ReportInfo(
         title="IR Spektroskopisi Analiz Raporu",
         experiment=c1.text_input("Deney adı", "IR ile fonksiyonel grup tayini"),
-        analyte=c2.text_input("Numune", example.split(" (")[0] if upload is None else ""),
+        analyte=c2.text_input("Numune", default_name),
         author=c1.text_input("Hazırlayan"),
         instrument=c2.text_input("Cihaz", "FTIR spektrometre (ATR)"),
         report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
         notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
     )
     if st.button("PDF oluştur", type="primary"):
-        with st.spinner("Rapor hazırlanıyor…"):
+        with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):
             st.session_state["ir_pdf"] = build_ir_report(res, info)
     if "ir_pdf" in st.session_state:
+        st.success("PDF hazır ✓ Aşağıdaki düğmeyle indir. Verileri veya bilgileri "
+                   "değiştirirsen tekrar ‘PDF oluştur’a bas.")
         st.download_button("📥 PDF raporu indir", st.session_state["ir_pdf"],
-                           file_name="ir_rapor.pdf", mime="application/pdf")
+                           file_name="ir_rapor.pdf", mime="application/pdf", on_click="ignore")
+
+
+with tab_rep:
+    _report_section(res, example.split(" (")[0] if upload is None else "")

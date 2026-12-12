@@ -50,3 +50,17 @@ def test_set_page_without_data():
     at = AppTest.from_file(SET, default_timeout=60).run()
     at.toggle[0].set_value(False).run()
     assert any("yükle" in i.value for i in at.info)
+
+
+@pytest.mark.parametrize("page, key", [
+    ("spectrum_set.py", "set_pdf"), ("single_spectrum.py", "uvvis_pdf"),
+    ("ir.py", "ir_pdf"), ("chromatography.py", "gc_pdf"),
+])
+def test_pdf_button_produces_download(page, key):
+    """'PDF oluştur' → PDF üretilir, başarı mesajı ve indirme düğmesi görünür."""
+    at = AppTest.from_file(str(ROOT / "views" / page), default_timeout=120).run()
+    [b for b in at.button if b.label == "PDF oluştur"][0].click().run()
+    assert not at.exception
+    assert at.session_state[key].startswith(b"%PDF")
+    assert any("PDF hazır" in s.value for s in at.success)
+    assert len(at.get("download_button")) == 1

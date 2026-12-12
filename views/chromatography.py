@@ -121,23 +121,32 @@ with tab_chrom:
                "örtüşmeyi gösterir, kantitatif değildir.")
     st.pyplot(plot_conditions_grid(res, (name1, name2)), clear_figure=True)
 
-with tab_rep:
+# ---------------- Rapor ----------------
+# Fragment: "PDF oluştur"a basınca yalnızca bu bölüm yeniden çalışır. Böylece sayfa baştan
+# çizilmez, açık sekme ilk sekmeye dönmez ve sunucuda işlem daha hızlı biter.
+@st.fragment
+def _report_section(res, interp, names, ret, fixed):
     st.subheader("PDF lab raporu")
     c1, c2 = st.columns(2)
     info = ReportInfo(
         title="Gaz Kromatografisi Analiz Raporu",
-        experiment=c1.text_input("Deney adı", f"{name1}/{name2} ayrılmasına sıcaklık ve akışın etkisi"),
-        analyte=c2.text_input("Numune", f"{name1} + {name2} karışımı"),
+        experiment=c1.text_input("Deney adı", f"{names[0]}/{names[1]} ayrılmasına sıcaklık ve akışın etkisi"),
+        analyte=c2.text_input("Numune", f"{names[0]} + {names[1]} karışımı"),
         author=c1.text_input("Hazırlayan"),
         instrument=c2.text_input("Cihaz", "Gaz kromatografi"),
         report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
         notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
     )
     if st.button("PDF oluştur", type="primary"):
-        with st.spinner("Rapor hazırlanıyor…"):
-            st.session_state["gc_pdf"] = build_gc_report(
-                res, interp, (name1, name2), ret if len(ret) else None,
-                {"Enjektör sıcaklığı": injector, "Dedektör sıcaklığı": detector}, info)
+        with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):
+            st.session_state["gc_pdf"] = build_gc_report(res, interp, names, ret, fixed, info)
     if "gc_pdf" in st.session_state:
+        st.success("PDF hazır ✓ Aşağıdaki düğmeyle indir. Verileri veya bilgileri "
+                   "değiştirirsen tekrar ‘PDF oluştur’a bas.")
         st.download_button("📥 PDF raporu indir", st.session_state["gc_pdf"],
-                           file_name="gc_rapor.pdf", mime="application/pdf")
+                           file_name="gc_rapor.pdf", mime="application/pdf", on_click="ignore")
+
+
+with tab_rep:
+    _report_section(res, interp, (name1, name2), ret if len(ret) else None,
+                    {"Enjektör sıcaklığı": injector, "Dedektör sıcaklığı": detector})

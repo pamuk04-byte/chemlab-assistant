@@ -164,7 +164,10 @@ for w in res.warnings:
     st.warning(w)
 
 # ---------------- Rapor ----------------
-with tabs[-1]:
+# Fragment: "PDF oluştur"a basınca yalnızca bu bölüm yeniden çalışır. Böylece sayfa baştan
+# çizilmez, açık sekme ilk sekmeye dönmez ve sunucuda işlem daha hızlı biter.
+@st.fragment
+def _report_section(res, codes):
     st.subheader("PDF lab raporu")
     c1, c2 = st.columns(2)
     info = ReportInfo(
@@ -176,8 +179,14 @@ with tabs[-1]:
         notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
     )
     if st.button("PDF oluştur", type="primary"):
-        with st.spinner("Rapor hazırlanıyor…"):
+        with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):
             st.session_state["set_pdf"] = build_spectrum_set_report(res, info)
     if "set_pdf" in st.session_state:
+        st.success("PDF hazır ✓ Aşağıdaki düğmeyle indir. Verileri veya bilgileri "
+                   "değiştirirsen tekrar ‘PDF oluştur’a bas.")
         st.download_button("📥 PDF raporu indir", st.session_state["set_pdf"],
-                           file_name="spektrum_seti_rapor.pdf", mime="application/pdf")
+                           file_name="spektrum_seti_rapor.pdf", mime="application/pdf", on_click="ignore")
+
+
+with tabs[-1]:
+    _report_section(res, codes)
