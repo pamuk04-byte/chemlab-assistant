@@ -27,7 +27,7 @@ lab raporu formatında PDF üreten Python aracı.
 ```bash
 git clone https://github.com/pamuk04-byte/chemlab-assistant.git
 cd chemlab-assistant
-conda env create -f environment.yml
+conda env create -f environment-dev.yml
 conda activate chemlab
 streamlit run app.py
 ```

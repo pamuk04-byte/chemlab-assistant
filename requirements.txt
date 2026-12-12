@@ -1,4 +1,6 @@
-# Streamlit Community Cloud ve pip kurulumu için (conda kullanıcıları: environment.yml)
+# Streamlit Community Cloud ve pip kurulumu için (conda kullanıcıları: environment-dev.yml)
+# Not: Streamlit Cloud, environment.yml adlı bir dosya görürse onu (yavaş conda kurulumu) seçer;
+# bu yüzden conda dosyasının adı environment-dev.yml.
 pandas
 numpy
 scipy
