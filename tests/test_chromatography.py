@@ -80,7 +80,8 @@ def test_gaussian_area_matches_numeric_integral():
     from chemlab.analysis.chromatography import gaussian_area
     t = np.linspace(0, 2, 200001)
     y = 5000 * simulate_chromatogram([("A", 1.0, 0.02)], t)
-    assert gaussian_area(5000, 0.02) == pytest.approx(np.trapz(y, t), rel=1e-4)
+    from scipy.integrate import trapezoid  # np.trapz NumPy 2.4te kaldırıldı
+    assert gaussian_area(5000, 0.02) == pytest.approx(trapezoid(y, t), rel=1e-4)
 
 
 def test_area_ratio_and_interpretation():
