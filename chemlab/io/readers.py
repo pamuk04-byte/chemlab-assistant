@@ -83,8 +83,9 @@ def _read_table(src: Source) -> pd.DataFrame:
     Gerçek cihaz dosyalarındaki farklılıkları tolere eder:
       * Başlıktan önce açıklama satırları (ör. Shimadzu: ``"RawData - X.spc"``):
         ilk sayısal satırın hemen üstündeki dolu satır başlık kabul edilir.
-      * Ayırıcı: virgül, noktalı virgül veya sekme (ilk veri satırından tespit edilir).
-      * Ondalık virgül (``0,553;...``): ayırıcı noktalı virgül/sekme ise tanınır.
+      * Ayırıcı: virgül, noktalı virgül veya sekme (başlık satırından tespit edilir).
+      * Ondalık virgül (``0,553;...``): ayırıcı noktalı virgül/sekme ise ya da dosya
+        tek sütunluysa (``Absorbans`` / ``-0,0012``) tanınır.
       * Boş değerli satırlar (ör. ölçülmemiş dalga boyları) okuyan fonksiyonlarda atılır.
 
     Args:
@@ -102,14 +103,15 @@ def _read_table(src: Source) -> pd.DataFrame:
     if header is None:
         raise ValueError("Sütun başlığı satırı bulunamadı (ör. 'Wavelength (nm),Absorbance').")
 
-    sample = lines[first_data]
-    if "\t" in sample:
-        sep = "\t"
-    elif ";" in sample:
-        sep = ";"
+    # Ayırıcı BAŞLIK satırından belirlenir: veri satırında virgül hem ayırıcı hem ondalık
+    # işareti olabilir ("-0,0012" tek sütunlu bir değerdir, iki sütun değil).
+    head, sample = lines[header], lines[first_data]
+    sep = next((c for c in ("\t", ";", ",") if c in head), None)
+    if sep is None:
+        # Tek sütun: başlıkta ayırıcı yok. Verideki virgül ondalık işaretidir.
+        sep, decimal = "\x1f", ("," if "," in sample and "." not in sample else ".")
     else:
-        sep = ","
-    decimal = "," if sep != "," and "," in sample else "."
+        decimal = "," if sep != "," and "," in sample else "."
     body = "\n".join(lines[header:])
     df = pd.read_csv(io.StringIO(body), sep=sep, decimal=decimal, skipinitialspace=True)
     df.columns = [str(c).strip() for c in df.columns]

@@ -85,6 +85,12 @@ def test_summary_ester_vs_acid():
     assert not any("Ester" in s for s in out)
 
 
+def test_summary_aryl_ketone():
+    p = find_ir_peaks(*_synthetic([(1685, 22, 1.5), (3060, 25, 0.2), (1598, 14, 0.5),
+                                   (1449, 16, 0.4), (1265, 28, 1.0)]))
+    assert any("aril keton" in s for s in summarize_functional_groups(p))
+
+
 def test_no_peaks_on_flat_spectrum():
     x = np.arange(400.0, 4001.0, 2.0)
     assert find_ir_peaks(x, np.zeros_like(x)).empty

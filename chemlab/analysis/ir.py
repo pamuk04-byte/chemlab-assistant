@@ -180,6 +180,10 @@ def summarize_functional_groups(peaks: pd.DataFrame) -> list[str]:
         pass  # C=O zaten asit yorumunda
     elif has(1735, 1750, need_strong=True) and has(1000, 1300, need_strong=True):
         out.append("Ester olası: C=O ~1740 + güçlü C–O (1000–1300 cm⁻¹).")
+    elif has(1665, 1700, need_strong=True) and has(3000, 3100) and has(1450, 1610):
+        out.append("Konjuge (aromatik) karbonil olası: C=O 1665–1700 cm⁻¹ (konjugasyon frekansı "
+                   "düşürür) + aromatik halka; asit O–H ve aldehit C–H yoksa aril keton "
+                   "(ör. asetofenon) en olası.")
     elif carbonyl and has(2690, 2850) and has(1720, 1740):
         out.append("Aldehit olası: C=O ~1730 + aldehit C–H (2700–2850 cm⁻¹).")
     elif carbonyl:

@@ -89,3 +89,16 @@ def test_read_decimal_comma_and_cp1254(tmp_path):
     f.write_bytes("Ölçüm: deneme\nDalga boyu (nm);Absorbans\n400;0,123\n401;0,130\n".encode("cp1254"))
     df = read_uvvis_spectrum(f)
     assert df["absorbance"].tolist() == [0.123, 0.130]
+
+
+def test_single_column_decimal_comma(tmp_path):
+    # Hata kaydı: tek sütunlu, ondalık virgüllü kör dosyası "-0" ve "0012" diye bölünüyordu.
+    f = tmp_path / "kor.csv"
+    f.write_text("Absorbans\n-0,00123\n0,00210\n0,00045\n")
+    assert read_replicates(f).tolist() == pytest.approx([-0.00123, 0.0021, 0.00045])
+
+
+def test_single_column_decimal_point(tmp_path):
+    f = tmp_path / "kor.csv"
+    f.write_text("Absorbance\n0.0012\n-0.0005\n")
+    assert read_replicates(f).tolist() == pytest.approx([0.0012, -0.0005])
