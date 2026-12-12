@@ -1,0 +1,7 @@
+# Streamlit Community Cloud ve pip kurulumu için (conda kullanıcıları: environment.yml)
+pandas
+numpy
+scipy
+matplotlib
+streamlit
+reportlab
