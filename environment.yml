@@ -1,0 +1,16 @@
+name: chemlab
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pandas
+  - numpy
+  - scipy
+  - matplotlib
+  - streamlit
+  - reportlab
+  - pytest
+  - pypdf
+  - pip
+  - pip:
+      - -e .

@@ -1,0 +1,96 @@
+"""Sayfa: "IR": FTIR spektrumu, pik bulma ve fonksiyonel grup önerileri."""
+from __future__ import annotations
+
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from chemlab.analysis import analyze_ir
+from chemlab.io import read_ir_spectrum
+from chemlab.plotting import plot_ir_spectrum
+from chemlab.processing import absorbance_to_transmittance
+from chemlab.report import ReportInfo, build_ir_report
+
+EXAMPLES = Path(__file__).resolve().parent.parent / "data" / "examples"
+EXAMPLE_FILES = {"Etil asetat (ester)": "ir_ethyl_acetate.csv",
+                 "Benzoik asit (aromatik karboksilik asit)": "ir_benzoic_acid.csv"}
+Y_LABELS = {"Otomatik": None, "%T (0–100)": "percent_t", "T (0–1)": "fraction_t",
+            "Absorbans": "absorbance"}
+
+st.title("🌈 IR spektroskopisi")
+st.caption("Dalga sayısı (cm⁻¹) ve %T / T / absorbans sütunlu CSV/TXT. Pikler bulunur, standart "
+           "korelasyon tablosundan fonksiyonel grup **adayları** önerilir.")
+
+with st.sidebar:
+    st.header("1. Dosya")
+    upload = st.file_uploader("IR spektrumu", type=["csv", "txt"])
+    example = st.selectbox("…veya örnek", list(EXAMPLE_FILES), disabled=upload is not None)
+    y_choice = st.selectbox("Y ekseni türü", list(Y_LABELS),
+                            help="Otomatik: sütun adından, olmazsa değer aralığından tahmin edilir.")
+    st.header("2. Pik bulma")
+    smooth = st.slider("Smoothing penceresi (nokta, 0 = kapalı)", 0, 31, 9, 2)
+    prom = st.slider("Pik eşiği (absorbans aralığının %'si)", 1, 20, 3) / 100
+    max_peaks = st.slider("En fazla pik", 5, 40, 25)
+    n_labels = st.slider("Grafikte etiketlenecek pik", 0, 25, 10)
+
+src = upload if upload is not None else EXAMPLES / EXAMPLE_FILES[example]
+try:
+    spectrum, y_kind = read_ir_spectrum(src, y_kind=Y_LABELS[y_choice])
+except Exception as e:
+    st.error(f"Dosya okunamadı: {e}")
+    st.stop()
+
+res = analyze_ir(spectrum, y_kind, smoothing_window=smooth, rel_prominence=prom, max_peaks=max_peaks)
+name = getattr(src, "name", Path(str(src)).name)
+st.caption(f"**{name}**: {len(spectrum)} nokta, "
+           f"{spectrum['wavenumber_cm-1'].min():.0f}–{spectrum['wavenumber_cm-1'].max():.0f} cm⁻¹, "
+           f"y ekseni: **{[k for k, v in Y_LABELS.items() if v == y_kind][0]}**")
+
+tab_spec, tab_peaks, tab_rep = st.tabs(["📈 Spektrum", "📋 Pikler ve atamalar", "📄 Rapor"])
+
+with tab_spec:
+    st.pyplot(plot_ir_spectrum(spectrum["wavenumber_cm-1"],
+                               absorbance_to_transmittance(res.absorbance_smoothed),
+                               res.peaks, n_labels=n_labels, title=name), clear_figure=True)
+    if res.summary:
+        st.subheader("Fonksiyonel grup yorumu")
+        for x in res.summary:
+            st.markdown(f"- {x}")
+        st.caption("Otomatik öneri. Kesin yapı tayini için referans spektrum ve diğer "
+                   "yöntemlerle doğrula.")
+
+with tab_peaks:
+    if res.peaks.empty:
+        st.info("Pik bulunamadı; pik eşiğini düşürmeyi dene.")
+    else:
+        st.dataframe(pd.DataFrame({
+            "ν̃ (cm⁻¹)": res.peaks["wavenumber_cm-1"],
+            "%T": res.peaks["transmittance_pct"].round(1),
+            "Şiddet": res.peaks["intensity"],
+            "FWHM (cm⁻¹)": res.peaks["fwhm_cm-1"].round(0),
+            "Bölge": res.peaks["region"],
+            "Olası atama": res.peaks["assignment"],
+            "Diğer adaylar": res.peaks["alternatives"],
+        }), hide_index=True, width="stretch")
+        st.caption("1500 cm⁻¹ altı parmak izi bölgesidir: atamalar tek başına güvenilir değildir.")
+
+with tab_rep:
+    st.subheader("PDF lab raporu")
+    c1, c2 = st.columns(2)
+    info = ReportInfo(
+        title="IR Spektroskopisi Analiz Raporu",
+        experiment=c1.text_input("Deney adı", "IR ile fonksiyonel grup tayini"),
+        analyte=c2.text_input("Numune", example.split(" (")[0] if upload is None else ""),
+        author=c1.text_input("Hazırlayan"),
+        instrument=c2.text_input("Cihaz", "FTIR spektrometre (ATR)"),
+        report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
+        notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
+    )
+    if st.button("PDF oluştur", type="primary"):
+        with st.spinner("Rapor hazırlanıyor…"):
+            st.session_state["ir_pdf"] = build_ir_report(res, info)
+    if "ir_pdf" in st.session_state:
+        st.download_button("📥 PDF raporu indir", st.session_state["ir_pdf"],
+                           file_name="ir_rapor.pdf", mime="application/pdf")
