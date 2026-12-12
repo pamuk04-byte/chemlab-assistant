@@ -1,5 +1,9 @@
 # ChemLab Assistant
 
+[![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://chemlab-assistant.streamlit.app)
+
+**Canlı uygulama:** https://chemlab-assistant.streamlit.app
+
 Laboratuvar cihazlarından (UV-Vis, IR, HPLC, GC) alınan verileri analiz eden ve
 lab raporu formatında PDF üreten Python aracı.
 
