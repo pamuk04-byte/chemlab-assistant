@@ -31,7 +31,11 @@ with st.sidebar:
     use_example = st.toggle("Örnek seti kullan (KMnO₄ + NiCl₂)", value=True,
                             help="Hiç dosya yüklemediğinde sentetik örnek set gösterilir.")
     st.header("2. Ayarlar")
-    path_cm = st.number_input("Yol uzunluğu b (cm)", 0.01, 10.0, 1.0, 0.1)
+    path_cm = st.number_input(
+        "Yol uzunluğu b (cm)", 0.01, 10.0, 1.0, 0.1,
+        help="Ölçümde kullanılan küvetin optik yol uzunluğu. Yalnızca molar absorptivite "
+             "ε = S / b değerini değiştirir. Grafikler ve numune konsantrasyonları değişmez: "
+             "standartlar ve numuneler aynı küvetle ölçüldüğü için b sonuçtan sadeleşir.")
     smooth = st.slider("Smoothing penceresi (nokta, 0 = kapalı)", 0, 51, 11, 2)
     do_baseline = st.checkbox("Baseline düzeltmesi", value=False,
                               help="Seçilen bölgenin ortalaması her spektrumdan çıkarılır. "

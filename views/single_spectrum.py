@@ -52,7 +52,11 @@ with st.sidebar:
         st.caption("Dosya yüklendiği için örnek veri kapatıldı.")
 
     st.header("2. Ayarlar")
-    path_cm = st.number_input("Yol uzunluğu b (cm)", 0.01, 10.0, 1.0, 0.1)
+    path_cm = st.number_input(
+        "Yol uzunluğu b (cm)", 0.01, 10.0, 1.0, 0.1,
+        help="Ölçümde kullanılan küvetin optik yol uzunluğu. Yalnızca molar absorptivite "
+             "ε = S / b değerini değiştirir. Grafikler ve numune konsantrasyonları değişmez: "
+             "standartlar ve numuneler aynı küvetle ölçüldüğü için b sonuçtan sadeleşir.")
     do_baseline = st.checkbox("Baseline düzeltmesi", value=use_example,
                               help="Seçilen bölgenin ortalaması tüm spektrumdan çıkarılır.")
     bl = st.slider("Baseline bölgesi (nm): analitin absorplamadığı aralık",
