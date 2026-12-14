@@ -61,6 +61,7 @@ def linear_calibration(
     path_length_cm: float = 1.0,
     blank_absorbance: np.ndarray | None = None,
     r2_threshold: float = DEFAULT_R2_THRESHOLD,
+    check_absorbance_limit: bool = True,
 ) -> CalibrationResult:
     """Standartlardan A = S·c + a doğrusunu en küçük kareler yöntemiyle uydurur.
 
@@ -72,6 +73,8 @@ def linear_calibration(
             LOD/LOQ'daki σ bunların örneklem standart sapmasıdır (n-1 ile).
             Verilmezse yedek olarak s_y/x kullanılır.
         r2_threshold: Bu değerin altındaki R² için uyarı verilir.
+        check_absorbance_limit: A > 1 için Beer-Lambert uyarısı verilsin mi (sinyal absorbans
+            değilse, ör. floresans şiddeti veya pik alanı, False olmalı).
 
     Returns:
         :class:`CalibrationResult`.
@@ -113,10 +116,12 @@ def linear_calibration(
     r2 = float(fit.rvalue**2)
     if r2 < r2_threshold:
         warnings.append(Msg("cal.low_r2", r2=r2, thr=r2_threshold))
-    if a.max() > LINEAR_ABSORBANCE_LIMIT:
+    if check_absorbance_limit and a.max() > LINEAR_ABSORBANCE_LIMIT:
         warnings.append(Msg("cal.high_abs", amax=float(a.max()), lim=LINEAR_ABSORBANCE_LIMIT))
     # Kesim noktası 0'dan istatistiksel olarak farklı mı? |a| > 2·SE(a) kaba kontrolü (~%95).
-    if abs(fit.intercept) > 2 * fit.intercept_stderr:
+    # Kusursuz veride SE ≈ 0 ve kesim noktası yuvarlama kalıntısıdır; uyarı verilmez.
+    negligible = abs(fit.intercept) <= 1e-9 * max(np.max(np.abs(a)), 1e-300)
+    if not negligible and abs(fit.intercept) > 2 * fit.intercept_stderr:
         warnings.append(Msg("cal.intercept", a=float(fit.intercept)))
 
     return CalibrationResult(

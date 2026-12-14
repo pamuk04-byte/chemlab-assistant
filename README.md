@@ -22,8 +22,11 @@ lab raporu formatında PDF üreten Python aracı.
 | `chemlab.analysis.spectrum_set` | Spektrum setinden kalibrasyon, bilinmeyenler, **iki bileşenli karışım (Vierordt)** | ✅ |
 | `chemlab.processing.quality` | Güvenilmez bölge tespiti (A > 3, detektör gürültüsü) | ✅ |
 | `chemlab.io.ir`, `chemlab.analysis.ir` | IR: %T/T/A otomatik tanıma, pik bulma, korelasyon tablosundan fonksiyonel grup adayları | ✅ |
-| `views/` | Streamlit sayfaları: Spektrum seti, Tek spektrum, IR, GC / HPLC | ✅ |
+| `views/` | Streamlit sayfaları: Spektrum seti, Tek spektrum, IR, GC / HPLC, Genel kalibrasyon | ✅ |
 | `chemlab.analysis.chromatography` | GC/HPLC: Rs (taban ve yarı yükseklik), N, k, α, H, t_R ile tanımlama, koşul karşılaştırması ve otomatik yorum | ✅ |
+| `chemlab.analysis.general_calibration` | Genel kalibrasyon (floresans, AAS, alev fotometresi, ISE/Nernst, HPLC): Mandel doğrusallık testi, standart katma ve matriks etkisi, seyreltme, % hata, % (w/w) | ✅ |
+| `chemlab.presets` | CHEM 335 Exp 3, 4, 5, 7, 9 hazır ayarları | ✅ |
+| `chemlab.i18n` | Türkçe / İngilizce raporlar | ✅ |
 | Kromatogram dosyasından pik bulma ve alan integrasyonu | | ⏳ |
 
 ## Kurulum
@@ -85,6 +88,9 @@ satırı olabilir; `Wavelength nm.`, `Abs.` gibi sütun adları tanınır). Dosy
 - **Beer-Lambert:** A = ε·b·c → kalibrasyon eğimi S = ε·b
 - **LOD = 3.3·σ/S**, **LOQ = 10·σ/S** (ICH Q2), σ = kör ölçümlerinin örneklem std. sapması (≥ 10 tekrar önerilir); kör yoksa yedek olarak regresyon artık std. sapması s_y/x
 - **Doğrusallık uyarıları:** R² < 0.900 veya A > 1.0
+- **Doğrusallık (Mandel):** F = (SS_lin − SS_quad)/(SS_quad/(n − 3)), F(1, n − 3)
+- **Standart katma:** c_E = b/m, s_E = (s_y/x/m)·√(1/n + ȳ²/(m²·Σ(x − x̄)²)), c = c_E·V_balon/V_numune
+- **ISE (Nernst):** E = E⁰ + S·log c, S_teorik = 2.303·RT/(zF) = 59.16/z mV/dekat (25 °C)
 - **Kromatografi:** Rs = 1.18·Δt_R/(w½,₁ + w½,₂) = 2·Δt_R/(w₁ + w₂); N = 5.54·(t_R/w½)²; k = (t_R − t_M)/t_M; α = k₂/k₁
 - **IR:** A = 2 − log₁₀(%T); atamalar Pavia / Silverstein korelasyon tablolarından (aday öneri, kesin tanımlama değil)
 - **İki bileşenli karışım (Vierordt):** A(λⱼ) = Σᵢ Sᵢ(λⱼ)·cᵢ, her analitin λmax'ında bir denklem

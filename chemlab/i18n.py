@@ -51,11 +51,46 @@ MESSAGES: dict[str, tuple[str, str]] = {
     "set.mix_needs_two": (
         "{name}: karışım analizi için en az 2 kalibre edilmiş analit gerekir.",
         "{name}: mixture analysis needs at least 2 calibrated analytes."),
+    # ---------------- Genel kalibrasyon ----------------
+    "gen.log_zero": (
+        "{n} standart (c ≤ 0) logaritmik kalibrasyondan çıkarıldı: log 0 tanımsızdır.",
+        "{n} standard(s) with c ≤ 0 were excluded from the logarithmic calibration: log 0 is undefined."),
+    "gen.nernst_off": (
+        "Eğim teorik Nernst eğiminin %{pct:.0f}'i (teorik {theory:.1f} mV/dekat). %90–105 dışı: elektrot "
+        "yanıtı ideal değil (kondisyonlama, iyonik şiddet, girişim veya sıcaklık kontrol edilmeli).",
+        "The slope is {pct:.0f}% of the theoretical Nernstian slope ({theory:.1f} mV/decade). Outside 90–105%: "
+        "the electrode response is non-ideal (check conditioning, ionic strength, interferences or temperature)."),
+    "gen.nonlinear_range": (
+        "Mandel testi kalibrasyonun doğrusal olmadığını gösteriyor (p = {p:.3g}). Doğrusal aralık ≤ {cmax:g} "
+        "{unit} görünüyor; yüksek derişimli standartları dışarıda bırakmayı düşünün.",
+        "Mandel's test indicates that the calibration is not linear (p = {p:.3g}). The linear range appears to "
+        "be ≤ {cmax:g} {unit}; consider excluding the high-concentration standards."),
+    "gen.nonlinear": (
+        "Mandel testi kalibrasyonun doğrusal olmadığını gösteriyor (p = {p:.3g}).",
+        "Mandel's test indicates that the calibration is not linear (p = {p:.3g})."),
+    "gen.matrix_effect": (
+        "Standart katma eğimi dış kalibrasyon eğiminin {ratio:.2f} katı: matriks etkisi var; numune için standart "
+        "katma sonucu daha güvenilirdir.",
+        "The standard-addition slope is {ratio:.2f} times the external-calibration slope: a matrix effect is "
+        "present, so the standard-addition result is more reliable for the sample."),
+    "gen.no_matrix_effect": (
+        "Standart katma ve dış kalibrasyon eğimleri benzer (oran {ratio:.2f}): belirgin matriks etkisi yok.",
+        "The standard-addition and external-calibration slopes are similar (ratio {ratio:.2f}): no significant "
+        "matrix effect."),
+    "gen.sa_no_volume": (
+        "Numune ve balon hacmi girilmedi: sonuç balondaki konsantrasyondur, orijinal numune için seyreltme "
+        "faktörüyle çarpılmalıdır.",
+        "Sample and flask volumes were not given: the result is the concentration in the flask and must be "
+        "multiplied by the dilution factor for the original sample."),
+    "gen.sa_negative": (
+        "x-ekseni kesişimi negatif yönde değil: numunede analit tespit edilemedi.",
+        "The x-intercept is not on the negative side: no analyte detected in the sample."),
     # ---------------- Numune durumu ----------------
     "status.OK": ("OK", "OK"),
     "status.<LOD": ("< LOD", "< LOD"),
     "status.LOD-LOQ": ("LOD–LOQ arası", "between LOD and LOQ"),
     "status.high": ("Aralık dışı (yüksek)", "above range"),
+    "status.low": ("Aralık dışı (düşük)", "below range"),
     # ---------------- GC yorumları ----------------
     "gc.best": (
         "En iyi ayrılma: {T:g} °C, {F:g} mL/min (Rs = {Rs:.2f}).",
@@ -234,7 +269,7 @@ def _rebuild_msg(key, params):
 
 
 _STATUS_KEY = {"OK": "status.OK", "< LOD": "status.<LOD", "LOD–LOQ arası": "status.LOD-LOQ",
-               "Aralık dışı (yüksek)": "status.high"}
+               "Aralık dışı (yüksek)": "status.high", "Aralık dışı (düşük)": "status.low"}
 
 
 def status_text(status: str, lang: str = "tr") -> str:
