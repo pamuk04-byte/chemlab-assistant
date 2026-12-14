@@ -13,7 +13,8 @@ import streamlit as st
 
 from chemlab.analysis import analyze_spectrum_set
 from chemlab.io import pretty_analyte, read_spectrum_set
-from chemlab.plotting import plot_calibration, plot_spectra_overlay
+from chemlab.plotting import plot_calibration, plot_cross_calibration, plot_spectra_overlay
+from chemlab.i18n import tr_en
 from chemlab.report import ReportInfo, build_spectrum_set_report, fmt_sci, fmt_with_uncertainty
 
 EXAMPLE_SET = Path(__file__).resolve().parent.parent / "data" / "examples" / "spectrum_set"
@@ -83,6 +84,9 @@ codes = list(auto.analytes)
 tab_names = [pretty_analyte(c) for c in codes]
 if auto.mixtures:
     tab_names.append("🧪 Karışım")
+has_cross = len(auto.cross) > 0 and auto.cross["analyte"].nunique() >= 2
+if has_cross:
+    tab_names.append("📐 ε (iki λ)")
 tab_names.append("📄 Rapor")
 tabs = st.tabs(tab_names)
 
@@ -167,20 +171,42 @@ if res.mixtures:
 for w in res.warnings:
     st.warning(w)
 
+# ---------------- Çapraz kalibrasyon / ε tablosu (CHEM 335 Exp 1, Data Analysis 1–2) ----------------
+if has_cross and len(res.cross):
+    with tabs[-2]:
+        st.markdown("Her maddenin **her iki analiz dalga boyundaki** kalibrasyon doğrusu ve molar "
+                    "absorptivitesi (ε = S/b). Köşegen dışı değerler, bir maddenin diğerinin λmax'ındaki "
+                    "katkısıdır; karışım hesabı bu tabloyla yapılır.")
+        st.pyplot(plot_cross_calibration(res.cross_points, res.cross), clear_figure=True)
+        cr = res.cross.assign(
+            Analit=res.cross["analyte"].map(pretty_analyte),
+            **{"λ (nm)": res.cross["wavelength_nm"],
+               "Eğim S (L·mol⁻¹)": res.cross["slope"].map(lambda v: fmt_sci(v, 4)),
+               "Kesim a": res.cross["intercept"].round(4),
+               "R²": res.cross["r_squared"].round(5),
+               "ε (L·mol⁻¹·cm⁻¹)": res.cross["epsilon"].map(lambda v: fmt_sci(v, 4))})
+        st.dataframe(cr[["Analit", "λ (nm)", "Eğim S (L·mol⁻¹)", "Kesim a", "R²", "ε (L·mol⁻¹·cm⁻¹)"]],
+                     hide_index=True, width="stretch")
+
 # ---------------- Rapor ----------------
 # Fragment: "PDF oluştur"a basınca yalnızca bu bölüm yeniden çalışır. Böylece sayfa baştan
 # çizilmez, açık sekme ilk sekmeye dönmez ve sunucuda işlem daha hızlı biter.
 @st.fragment
 def _report_section(res, codes):
     st.subheader("PDF lab raporu")
+    lang = "en" if st.radio("Rapor dili / Report language", ["English", "Türkçe"], horizontal=True,
+                            key="set_lang") == "English" else "tr"
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     c1, c2 = st.columns(2)
     info = ReportInfo(
-        experiment=c1.text_input("Deney adı", "UV-Vis ile tek ve iki bileşenli tayin"),
-        analyte=c2.text_input("Analit(ler)", ", ".join(pretty_analyte(c) for c in codes)),
-        author=c1.text_input("Hazırlayan"),
-        instrument=c2.text_input("Cihaz", "UV-Vis spektrofotometre, 1 cm küvet"),
-        report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
-        notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
+        experiment=c1.text_input(T("Deney adı", "Experiment"), T("UV-Vis ile tek ve iki bileşenli tayin", "Single- and two-component determination by UV-Vis spectrophotometry")),
+        analyte=c2.text_input(T("Analit(ler)", "Analyte(s)"), ", ".join(pretty_analyte(c) for c in codes)),
+        author=c1.text_input(T("Hazırlayan", "Prepared by")),
+        instrument=c2.text_input(T("Cihaz", "Instrument"), T("UV-Vis spektrofotometre, 1 cm küvet", "UV-Vis spectrophotometer, 1 cm cuvette")),
+        report_date=c1.date_input(T("Tarih", "Date"), date.today()).strftime("%d %B %Y" if lang == "en" else "%d.%m.%Y"),
+        purpose=st.text_area(T("Amaç (isteğe bağlı)", "Purpose (optional)")),
+        notes=st.text_area(T("Tartışma / notlar (isteğe bağlı)", "Discussion (optional)")),
+        language=lang,
     )
     if st.button("PDF oluştur", type="primary"):
         with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):

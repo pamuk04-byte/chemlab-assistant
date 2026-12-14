@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from chemlab.i18n import Msg
 from chemlab.analysis.calibration import (
     DEFAULT_R2_THRESHOLD, CalibrationResult, linear_calibration,
 )
@@ -65,6 +66,11 @@ class SpectrumSetAnalysis:
     mixtures: list[MixtureResult]
     warnings: list[str]
     settings: dict
+    # Çapraz kalibrasyon: her analit × her analiz dalga boyu (Exp 1, Data Analysis 1–2).
+    # Sütunlar: analyte, wavelength_nm, slope, intercept, r_squared, epsilon (L·mol⁻¹·cm⁻¹)
+    cross: pd.DataFrame = field(default_factory=pd.DataFrame)
+    # Çapraz kalibrasyon noktaları (grafik için): analyte, wavelength_nm, concentration_mol_L, absorbance
+    cross_points: pd.DataFrame = field(default_factory=pd.DataFrame)
 
 
 def _process(rec: SpectrumRecord, baseline_region_nm, smoothing_window, lambda_window_nm):
@@ -82,7 +88,7 @@ def _read_at(ps: ProcessedSpectrum, wl_nm: float, warnings: list[str]) -> float:
     """İşlenmiş spektrumdan λ'daki absorbansı okur; güvenilmez bölgedeyse uyarır."""
     i = int(np.argmin(np.abs(ps.wavelength_nm - wl_nm)))
     if ps.unreliable[i]:
-        warnings.append(f"{ps.record.name}: {wl_nm:g} nm güvenilmez bölgede (gürültü/A > 3).")
+        warnings.append(Msg("set.unreliable_wl", name=ps.record.name, wl=wl_nm))
     return absorbance_at(ps.wavelength_nm, ps.absorbance, wl_nm)
 
 
@@ -129,7 +135,7 @@ def analyze_spectrum_set(
         if auto:
             top = stds[-1]  # en derişik standart: en iyi sinyal/gürültü
             if top.lambda_max is None:
-                warnings.append(f"{pretty_analyte(code)}: λmax bulunamadı, dalga boyunu elle girin.")
+                warnings.append(Msg("set.no_lmax", analyte=pretty_analyte(code)))
                 continue
             wavelengths_nm[code] = round(top.lambda_max[0])
         wl_nm = wavelengths_nm[code]
@@ -139,8 +145,7 @@ def analyze_spectrum_set(
                  "absorbance": _read_at(s, wl_nm, res.warnings)} for s in stds]
         res.standards = pd.DataFrame(rows)
         if len(stds) < MIN_STANDARDS:
-            res.warnings.append(f"Kalibrasyon için en az {MIN_STANDARDS} standart gerekir "
-                                f"({len(stds)} var).")
+            res.warnings.append(Msg("set.few_standards", min_n=MIN_STANDARDS, n=len(stds)))
         else:
             res.calibration = linear_calibration(
                 res.standards["concentration_mol_L"], res.standards["absorbance"],
@@ -154,35 +159,44 @@ def analyze_spectrum_set(
                                                res.standards["concentration_mol_L"], samples)
         analytes[code] = res
 
+    # --- Çapraz kalibrasyon: her analitin standartları, HER analitin dalga boyunda ---
+    # A = S·c + a doğrusu, ε = S / b. Karışım analizinin S matrisi bu tablodan kurulur.
+    calibrated = [a for a in analytes.values() if a.calibration is not None]
+    wls = [a.wavelength_nm for a in calibrated]
+    S = np.zeros((len(wls), len(calibrated)))
+    intercept_sum = np.zeros(len(wls))
+    cross_rows, point_rows = [], []
+    for i, a in enumerate(calibrated):
+        stds = [s for s in std if s.record.analyte == a.analyte]
+        c = np.array([s.record.concentration_mol_L for s in stds])
+        for j, wl_nm in enumerate(wls):
+            A = np.array([absorbance_at(s.wavelength_nm, s.absorbance, wl_nm) for s in stds])
+            # Doğrudan polyfit: çapraz eğim ~0 veya hafif negatif olabilir (normal),
+            # linear_calibration ise negatif eğimde hata verir.
+            slope, a0 = np.polyfit(c, A, 1)
+            S[j, i] = slope
+            intercept_sum[j] += a0
+            r2 = float(np.corrcoef(c, A)[0, 1] ** 2) if np.ptp(A) > 0 else float("nan")
+            cross_rows.append({"analyte": a.analyte, "wavelength_nm": wl_nm, "slope": float(slope),
+                               "intercept": float(a0), "r_squared": r2,
+                               "epsilon": float(slope / path_length_cm)})
+            point_rows += [{"analyte": a.analyte, "wavelength_nm": wl_nm,
+                            "concentration_mol_L": ci, "absorbance": ai} for ci, ai in zip(c, A)]
+
     # --- Karışımlar: analiti hiçbir standarda uymayan bilinmeyenler ---
     mixtures: list[MixtureResult] = []
-    calibrated = [a for a in analytes.values() if a.calibration is not None]
     for u in [u for u in unk if u.record.analyte not in analytes]:
         if len(calibrated) < 2:
-            warnings.append(f"{u.record.name}: karışım analizi için en az 2 kalibre edilmiş "
-                            "analit gerekir.")
+            warnings.append(Msg("set.mix_needs_two", name=u.record.name))
             continue
-        wls = [a.wavelength_nm for a in calibrated]
-        # S[j, i]: i analitinin j dalga boyundaki eğimi → her analitin standartları her
-        # dalga boyunda yeniden kalibre edilir.
-        S = np.zeros((len(wls), len(calibrated)))
-        intercept_sum = np.zeros(len(wls))
-        for i, a in enumerate(calibrated):
-            stds = [s for s in std if s.record.analyte == a.analyte]
-            c = [s.record.concentration_mol_L for s in stds]
-            for j, wl_nm in enumerate(wls):
-                A = [absorbance_at(s.wavelength_nm, s.absorbance, wl_nm) for s in stds]
-                # Doğrudan polyfit: çapraz eğim ~0 veya hafif negatif olabilir (normal),
-                # linear_calibration ise negatif eğimde hata verir.
-                S[j, i], a0 = np.polyfit(c, A, 1)
-                intercept_sum[j] += a0
         A_mix = np.array([_read_at(u, wl_nm, warnings) for wl_nm in wls])
         if mixture_use_intercepts:
             A_mix = A_mix - intercept_sum
         mixtures.append(solve_mixture(S, A_mix, [a.analyte for a in calibrated], wls,
                                       name=u.record.name))
 
-    return SpectrumSetAnalysis(spectra, analytes, mixtures, warnings, settings={
+    return SpectrumSetAnalysis(spectra, analytes, mixtures, warnings, cross=pd.DataFrame(cross_rows),
+                               cross_points=pd.DataFrame(point_rows), settings={
         "path_length_cm": path_length_cm,
         "baseline_region_nm": baseline_region_nm,
         "smoothing_window": smoothing_window,

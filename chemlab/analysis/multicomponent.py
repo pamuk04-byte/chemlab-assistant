@@ -24,6 +24,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from chemlab.i18n import Msg
+
 
 @dataclass
 class MixtureResult:
@@ -93,13 +95,9 @@ def solve_mixture(
 
     warnings = []
     if cond > 50:
-        warnings.append(
-            f"Koşul sayısı yüksek ({cond:.0f}): bileşenlerin spektrumları seçilen dalga "
-            "boylarında birbirine çok benziyor, küçük ölçüm hataları sonuçları büyük ölçüde "
-            "değiştirebilir. Bileşenlerin farklı absorpladığı dalga boyları seçin.")
+        warnings.append(Msg("mix.cond", cond=cond))
     for a_name, ci in zip(analytes, c):
         if ci < 0:
-            warnings.append(f"{a_name} için negatif konsantrasyon: bu bileşen muhtemelen yok "
-                            "veya tayin sınırının altında.")
+            warnings.append(Msg("mix.negative", name=a_name))
     return MixtureResult(name, list(analytes), list(wavelengths_nm), A.tolist(),
                          c.tolist(), cond, warnings)

@@ -22,6 +22,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from chemlab.i18n import Msg
+
 BASELINE_RS = 1.5
 _LN2 = np.log(2)
 
@@ -184,7 +186,7 @@ def simulate_chromatogram(peaks: list[tuple[str, float, float]], t_min: np.ndarr
     return y
 
 
-def interpret_conditions(res: pd.DataFrame, retention: pd.DataFrame | None = None) -> list[str]:
+def interpret_conditions(res: pd.DataFrame, retention: pd.DataFrame | None = None) -> list[Msg]:
     """Ayırma sonuçlarından otomatik yorum cümleleri üretir.
 
     Kurallar (kimyasal gerekçe yorumda verilir):
@@ -200,88 +202,57 @@ def interpret_conditions(res: pd.DataFrame, retention: pd.DataFrame | None = Non
         res: :func:`analyze_conditions` çıktısı.
         retention: İsteğe bağlı tanımlama tablosu (``name``, ``tR``, ``bp_C``).
     """
-    out = []
+    out: list[Msg] = []
     best = res.loc[res["Rs"].idxmax()]
-    out.append(f"En iyi ayrılma: {best['temperature_C']:g} °C, {best['flow_mL_min']:g} mL/min "
-               f"(Rs = {best['Rs']:.2f}).")
-    n_ok = int(res["baseline_separated"].sum())
-    out.append(f"{len(res)} koşulun {n_ok} tanesinde taban çizgisine kadar ayrılma (Rs ≥ 1.5) sağlandı.")
+    out.append(Msg("gc.best", T=best["temperature_C"], F=best["flow_mL_min"], Rs=best["Rs"]))
+    out.append(Msg("gc.n_baseline", n=len(res), k=int(res["baseline_separated"].sum())))
 
     flow_mode = res["flow_mL_min"].mode().iloc[0]
     by_t = res[res["flow_mL_min"] == flow_mode].sort_values("temperature_C")
     if len(by_t) >= 2:
         rs = by_t["Rs"].to_numpy()
         if np.all(np.diff(rs) < 0):
-            out.append(f"{flow_mode:g} mL/min akışta kolon sıcaklığı "
-                       f"{by_t['temperature_C'].max():g} → {by_t['temperature_C'].min():g} °C "
-                       f"düşürüldükçe Rs {rs[-1]:.2f} → {rs[0]:.2f} arttı: düşük sıcaklıkta "
-                       "analitler sabit fazda daha uzun kalır (k artar), ayrılma iyileşir; "
-                       "bedeli daha uzun analiz süresidir.")
+            out.append(Msg("gc.temp_down", F=flow_mode, Tmax=by_t["temperature_C"].max(),
+                           Tmin=by_t["temperature_C"].min(), rs_hi=rs[-1], rs_lo=rs[0]))
             if "r_ref" in by_t:
                 rr = by_t["r_ref"].to_numpy()
                 if np.all(np.diff(rr) < 0):
-                    out.append(f"Referansa göre bağıl alıkonma da sıcaklık düştükçe arttı "
-                               f"({rr[-1]:.3f} → {rr[0]:.3f}): düşük sıcaklıkta seçicilik de iyileşiyor.")
+                    out.append(Msg("gc.rref_temp", hi=rr[-1], lo=rr[0]))
         elif np.all(np.diff(rs) > 0):
-            out.append("Sıcaklık arttıkça Rs arttı; bu beklenmeyen bir eğilimdir, verileri kontrol edin.")
+            out.append(Msg("gc.temp_up"))
 
     temp_mode = res["temperature_C"].mode().iloc[0]
     by_f = res[res["temperature_C"] == temp_mode].sort_values("flow_mL_min")
     if len(by_f) >= 3:
         i = int(by_f["Rs"].to_numpy().argmax())
         f_best = by_f["flow_mL_min"].iloc[i]
-        if 0 < i < len(by_f) - 1:
-            out.append(f"{temp_mode:g} °C'de en yüksek Rs ara bir akışta ({f_best:g} mL/min) "
-                       "elde edildi. Bu, van Deemter davranışıyla uyumlu: çok yavaş akışta "
-                       "boyuna difüzyon, çok hızlı akışta kütle aktarımı direnci pikleri genişletir.")
-        else:
-            out.append(f"{temp_mode:g} °C'de en yüksek Rs {f_best:g} mL/min'de; denenen aralıkta "
-                       "optimum akışın kenarda olması, aralığın genişletilmesi gerektiğini gösterebilir.")
+        key = "gc.vd_mid" if 0 < i < len(by_f) - 1 else "gc.vd_edge"
+        out.append(Msg(key, T=temp_mode, F=f_best))
         # Teoride k ve α akıştan bağımsızdır → Δt_R / t_R sabit kalmalı.
         rel = (by_f["delta_tR"] / by_f[["tR1", "tR2"]].mean(axis=1)).to_numpy()
         if "r_ref" in by_f and rel.max() / rel.min() > 1.2:
             r = by_f["r_ref"].to_numpy()
             fl = by_f["flow_mL_min"].to_numpy()
             tref = by_f["tRef"].to_numpy()
-            scale = (tref.max() / tref.min()) / (fl.max() / fl.min())
-            out.append(
-                f"Ham Δt_R / t_R oranı {temp_mode:g} °C'de akışla %{100 * (rel.max() / rel.min() - 1):.0f} "
-                f"değişiyor; ancak referans pike göre bağıl alıkonma ({r.min():.3f}–{r.max():.3f}) "
-                f"yalnızca %{100 * (r.max() / r.min() - 1):.0f} değişiyor. Yani seçicilik, teorinin "
-                "öngördüğü gibi akıştan neredeyse bağımsız. Ham orandaki fark, alıkonma sürelerinin "
-                f"akışla ters orantılı ölçeklenmemesinden geliyor (akış {fl.max() / fl.min():.0f} kat "
-                f"azalınca referans pikin süresi yalnızca {tref.max() / tref.min():.2f} kat uzadı, "
-                f"beklenenin %{100 * scale:.0f}'i): akıştan bağımsız sabit bir gecikme (enjektör/"
-                "bağlantı ölü hacmi) veya gerçek akışın ayarlanandan farklı olması olası nedenlerdir.")
+            out.append(Msg("gc.flow_rref", T=temp_mode, raw_pct=100 * (rel.max() / rel.min() - 1),
+                           rmin=r.min(), rmax=r.max(), r_pct=100 * (r.max() / r.min() - 1),
+                           fr=fl.max() / fl.min(), tr=tref.max() / tref.min(),
+                           scale_pct=100 * (tref.max() / tref.min()) / (fl.max() / fl.min())))
         elif rel.max() / rel.min() > 1.2:
-            out.append("Not: izotermal koşulda k ve α akış hızından bağımsız olduğundan "
-                       "Δt_R / t_R oranı akışla değişmemeli; burada "
-                       f"{rel.min():.3f}–{rel.max():.3f} arasında değişiyor (yaklaşık "
-                       f"%{100 * (rel.max() / rel.min() - 1):.0f}). Okuma hassasiyeti (0.001 min) "
-                       "bu kadar farkı açıklamaz. Her koşulda bir referans pikin (ör. çözücü) "
-                       "t_R'si girilirse nedeni ayrıştırılabilir.")
+            out.append(Msg("gc.flow_raw", rmin=rel.min(), rmax=rel.max(),
+                           pct=100 * (rel.max() / rel.min() - 1)))
 
     if "area_ratio" in res:
         ar = res["area_ratio"].to_numpy()
         hr = (res["h2"] / res["h1"]).to_numpy()
-        m, sd = ar.mean(), ar.std(ddof=1) if len(ar) > 1 else 0.0
-        out.append(
-            f"Alan oranı (geç/erken pik, A ≈ 1.0645·h·w½): {m:.2f} ± {sd:.2f} (n = {len(ar)}). "
-            f"Yükseklik oranı koşula göre {hr.min():.2f}–{hr.max():.2f} arasında değişirken alan "
-            "oranının koşuldan bağımsız olması beklenir, çünkü numune aynıdır (dar pik daha yüksek "
-            "görünür ama alanı aynıdır).")
-        out.append(
-            f"Bileşenler izomerse (aynı karbon sayısı) FID yanıt faktörleri neredeyse eşittir; "
-            f"bu durumda alan oranı kütle oranına yaklaşık eşittir: geç çıkan bileşenin kütle "
-            f"kesri ≈ {m / (1 + m):.2f}. Yükseklikler entegrasyon yerine okunduğundan bu bir "
-            "tahmindir; kesin değer için cihazın entegrasyon alanları kullanılmalıdır.")
+        m, sd = ar.mean(), (ar.std(ddof=1) if len(ar) > 1 else 0.0)
+        out.append(Msg("gc.area_ratio", m=m, sd=sd, n=len(ar), hmin=hr.min(), hmax=hr.max()))
+        out.append(Msg("gc.isomer_fid", frac=m / (1 + m)))
     if retention is not None and "bp_C" in retention and retention["bp_C"].notna().all():
         order_bp = retention.sort_values("bp_C")["name"].tolist()
         order_tr = retention.sort_values("tR")["name"].tolist()
         if order_bp == order_tr:
-            out.append("Elüsyon sırası kaynama noktası sırasıyla aynı (" + " < ".join(order_tr)
-                       + "): ayrılma büyük ölçüde uçuculuğa dayanıyor, apolar/az polar kolonla uyumlu.")
+            out.append(Msg("gc.bp_order", order=" < ".join(order_tr)))
         else:
-            out.append("Elüsyon sırası kaynama noktası sırasından farklı: polarite/özgül "
-                       "etkileşimler de rol oynuyor olabilir.")
+            out.append(Msg("gc.bp_mismatch"))
     return out

@@ -14,6 +14,7 @@ from chemlab.analysis import analyze_conditions, identify_peaks, interpret_condi
 from chemlab.analysis.chromatography import BASELINE_RS
 from chemlab.io import read_retention_table, read_separation_table
 from chemlab.plotting import plot_bp_vs_retention, plot_conditions_grid, plot_resolution_trends
+from chemlab.i18n import tr_en
 from chemlab.report import ReportInfo, build_gc_report
 
 EX = Path(__file__).resolve().parent.parent / "data" / "examples"
@@ -127,15 +128,19 @@ with tab_chrom:
 @st.fragment
 def _report_section(res, interp, names, ret, fixed):
     st.subheader("PDF lab raporu")
+    lang = "en" if st.radio("Rapor dili / Report language", ["English", "Türkçe"], horizontal=True,
+                            key="gc_lang") == "English" else "tr"
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     c1, c2 = st.columns(2)
     info = ReportInfo(
-        title="Gaz Kromatografisi Analiz Raporu",
-        experiment=c1.text_input("Deney adı", f"{names[0]}/{names[1]} ayrılmasına sıcaklık ve akışın etkisi"),
-        analyte=c2.text_input("Numune", f"{names[0]} + {names[1]} karışımı"),
-        author=c1.text_input("Hazırlayan"),
-        instrument=c2.text_input("Cihaz", "Gaz kromatografi"),
-        report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
-        notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
+        experiment=c1.text_input(T("Deney adı", "Experiment"), T(f"{names[0]}/{names[1]} ayrılmasına sıcaklık ve akışın etkisi", f"Effect of temperature and flow rate on the separation of {names[0]} and {names[1]}")),
+        analyte=c2.text_input(T("Numune", "Sample"), T(f"{names[0]} + {names[1]} karışımı", f"{names[0]} + {names[1]} mixture")),
+        author=c1.text_input(T("Hazırlayan", "Prepared by")),
+        instrument=c2.text_input(T("Cihaz", "Instrument"), T("Gaz kromatografi", "Gas chromatograph")),
+        report_date=c1.date_input(T("Tarih", "Date"), date.today()).strftime("%d %B %Y" if lang == "en" else "%d.%m.%Y"),
+        purpose=st.text_area(T("Amaç (isteğe bağlı)", "Purpose (optional)")),
+        notes=st.text_area(T("Tartışma / notlar (isteğe bağlı)", "Discussion (optional)")),
+        language=lang,
     )
     if st.button("PDF oluştur", type="primary"):
         with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):

@@ -21,6 +21,7 @@ from reportlab.platypus import (
 )
 
 from chemlab.analysis.uvvis import UVVisAnalysis
+from chemlab.i18n import localize, status_text, tr_en
 from chemlab.plotting import plot_calibration, plot_spectrum
 from chemlab.processing import mask_to_ranges
 from chemlab.report.formatting import fmt_sci, fmt_with_uncertainty
@@ -32,15 +33,22 @@ HEADER_BG = colors.HexColor("#eef2f8")
 
 @dataclass
 class ReportInfo:
-    """Raporun başlık bilgileri."""
+    """Raporun başlık bilgileri.
 
-    title: str = "UV-Vis Spektrofotometrik Analiz Raporu"
+    ``language``: "tr" veya "en" (dersler İngilizce olduğu için raporlar İngilizce de
+    üretilebilir). ``purpose`` doluysa rapor bir "Purpose / Amaç" bölümüyle başlar;
+    ``notes`` son bölüm olan "Discussion / Tartışma" olarak basılır.
+    """
+
+    title: str = ""
     experiment: str = ""
     analyte: str = ""
     author: str = ""
     instrument: str = ""
     report_date: str = ""
     notes: str = ""
+    purpose: str = ""
+    language: str = "tr"
 
 
 def _register_fonts() -> None:
@@ -95,76 +103,139 @@ def _table(rows: list[list], col_widths: list[float], st: dict, header: bool = T
     return t
 
 
-def _footer(canvas, doc) -> None:
-    canvas.saveState()
-    canvas.setFont(FONT, 7.5)
-    canvas.setFillColor(colors.HexColor("#777777"))
-    canvas.drawString(2 * cm, 1.2 * cm, "ChemLab Assistant ile oluşturuldu")
-    canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"Sayfa {doc.page}")
-    canvas.restoreState()
+def _footer_for(lang: str):
+    """Sayfa alt bilgisini istenen dilde çizen fonksiyonu döndürür."""
+    def _footer(canvas, doc) -> None:
+        canvas.saveState()
+        canvas.setFont(FONT, 7.5)
+        canvas.setFillColor(colors.HexColor("#777777"))
+        canvas.drawString(2 * cm, 1.2 * cm, tr_en(lang, "ChemLab Assistant ile oluşturuldu",
+                                                  "Generated with ChemLab Assistant"))
+        canvas.drawRightString(A4[0] - 2 * cm, 1.2 * cm, f"{tr_en(lang, 'Sayfa', 'Page')} {doc.page}")
+        canvas.restoreState()
+    return _footer
+
+
+_footer = _footer_for("tr")  # geriye dönük uyumluluk
+
+
+def _today(lang: str) -> str:
+    return date.today().strftime("%d %B %Y" if lang == "en" else "%d.%m.%Y")
+
+
+def header_story(info: ReportInfo, st: dict, default_title: tuple[str, str],
+                 extra_meta: list[tuple[str, str]] | None = None) -> list:
+    """Başlık, bilgi tablosu ve (varsa) Purpose bölümü."""
+    lang = info.language
+    story: list = [Paragraph(info.title or tr_en(lang, *default_title), st["title"])]
+    meta = [(tr_en(lang, "Deney", "Experiment"), info.experiment),
+            (tr_en(lang, "Analit / numune", "Analyte / sample"), info.analyte),
+            (tr_en(lang, "Hazırlayan", "Prepared by"), info.author),
+            (tr_en(lang, "Cihaz", "Instrument"), info.instrument)]
+    meta += list(extra_meta or [])
+    meta.append((tr_en(lang, "Tarih", "Date"), info.report_date or _today(lang)))
+    rows = [[k, v] for k, v in meta if v]
+    if rows:
+        t = _table(rows, [3.8, 13.2], st, header=False)
+        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), HEADER_BG)]))
+        story += [t, Spacer(1, 6)]
+    if info.purpose:
+        story.append(Paragraph(tr_en(lang, "Amaç", "Purpose"), st["h2"]))
+        story.append(Paragraph(info.purpose.replace("\n", "<br/>"), st["body"]))
+    return story
+
+
+def discussion_story(info: ReportInfo, st: dict, sec: int) -> list:
+    """Son bölüm: kullanıcının tartışma/notları."""
+    if not info.notes:
+        return []
+    return [Paragraph(f"{sec}. {tr_en(info.language, 'Tartışma ve notlar', 'Discussion')}", st["h2"]),
+            Paragraph(info.notes.replace("\n", "<br/>"), st["body"])]
+
+
+def build_pdf(story: list, info: ReportInfo, title: str) -> bytes:
+    """Hikâyeyi A4 PDF'e dönüştürür."""
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
+                            topMargin=1.8 * cm, bottomMargin=2 * cm, title=title, author=info.author)
+    footer = _footer_for(info.language)
+    doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
 
 
 def build_uvvis_report(analysis: UVVisAnalysis, info: ReportInfo | None = None) -> bytes:
-    """UV-Vis analiz sonucundan PDF lab raporu üretir.
+    """UV-Vis analiz sonucundan PDF lab raporu üretir (Türkçe veya İngilizce).
 
-    Bölümler: deney bilgileri, yöntem, absorpsiyon spektrumu, kalibrasyon,
-    numune sonuçları, uyarılar. Analizde olmayan kısımlar atlanır.
+    Bölümler: (Purpose), yöntem, absorpsiyon spektrumu, kalibrasyon, numune sonuçları,
+    uyarılar, (Discussion). Analizde olmayan kısımlar atlanır.
 
     Args:
         analysis: :func:`chemlab.analysis.run_uvvis_analysis` sonucu.
-        info: Başlık bilgileri (boş bırakılabilir).
+        info: Başlık bilgileri; ``info.language`` rapor dilini belirler.
 
     Returns:
-        PDF dosyasının baytları (``open(..., "wb").write(...)`` ile kaydedilebilir).
+        PDF dosyasının baytları.
     """
     _register_fonts()
     info = info or ReportInfo()
+    lang = info.language
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     st = _styles()
     s = analysis.settings
-    story: list = [Paragraph(info.title, st["title"])]
-
-    # --- Deney bilgileri ---
-    meta = [
-        ("Deney", info.experiment), ("Analit", info.analyte), ("Hazırlayan", info.author),
-        ("Cihaz", info.instrument), ("Tarih", info.report_date or date.today().strftime("%d.%m.%Y")),
-    ]
-    meta = [[k, v] for k, v in meta if v]
-    if meta:
-        t = _table(meta, [3.5, 13.5], st, header=False)
-        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), HEADER_BG)]))
-        story += [t, Spacer(1, 6)]
+    story = header_story(info, st, ("UV-Vis Spektrofotometrik Analiz Raporu",
+                                    "UV-Vis Spectrophotometric Analysis Report"))
 
     # --- Yöntem ---
-    story.append(Paragraph("1. Yöntem", st["h2"]))
+    story.append(Paragraph(T("1. Yöntem", "1. Method"), st["h2"]))
     method = [
-        "Kantitatif analiz Beer-Lambert yasasına dayanır: <b>A = ε · b · c</b> "
-        "(A: absorbans, ε: molar absorptivite / L·mol⁻¹·cm⁻¹, b: yol uzunluğu / cm, "
-        "c: konsantrasyon / mol·L⁻¹). Standartlardan en küçük kareler yöntemiyle "
-        "A = S·c + a doğrusu uydurulmuş, ε = S / b olarak hesaplanmıştır.",
-        f"Optik yol uzunluğu b = {s.get('path_length_cm', 1.0):g} cm.",
+        T("Kantitatif analiz Beer-Lambert yasasına dayanır: <b>A = ε · b · c</b> "
+          "(A: absorbans, ε: molar absorptivite / L·mol⁻¹·cm⁻¹, b: yol uzunluğu / cm, "
+          "c: konsantrasyon / mol·L⁻¹). Standartlardan en küçük kareler yöntemiyle "
+          "A = S·c + a doğrusu uydurulmuş, ε = S / b olarak hesaplanmıştır.",
+          "Quantitative analysis is based on the Beer–Lambert law, <b>A = ε · b · c</b> "
+          "(A: absorbance, ε: molar absorptivity / L·mol⁻¹·cm⁻¹, b: path length / cm, "
+          "c: concentration / mol·L⁻¹). A straight line A = S·c + a was fitted to the standards "
+          "by least squares and ε was calculated as ε = S / b."),
+        T(f"Optik yol uzunluğu b = {s.get('path_length_cm', 1.0):g} cm.",
+          f"Optical path length b = {s.get('path_length_cm', 1.0):g} cm."),
     ]
     if s.get("baseline_region_nm"):
         lo, hi = s["baseline_region_nm"]
-        method.append(f"Baseline düzeltmesi: {lo:g}–{hi:g} nm bölgesinin ortalama absorbansı "
-                      "(analitin absorplamadığı varsayılan bölge) spektrumdan çıkarılmıştır.")
+        method.append(T(f"Baseline düzeltmesi: {lo:g}–{hi:g} nm bölgesinin ortalama absorbansı "
+                        "(analitin absorplamadığı varsayılan bölge) spektrumdan çıkarılmıştır.",
+                        f"Baseline correction: the mean absorbance of the {lo:g}–{hi:g} nm region "
+                        "(assumed to contain no analyte absorption) was subtracted from the spectrum."))
     if analysis.unreliable is not None and analysis.unreliable.any():
         rngs = ", ".join(f"{lo:g}–{hi:g} nm" for lo, hi in
                          mask_to_ranges(analysis.wavelength_nm, analysis.unreliable))
-        method.append(f"Güvenilmez bölgeler ({rngs}): A > 3 veya komşu noktalar arasında "
-                      "ani sıçrama (detektöre yetersiz ışık / doyma). Bu bölgeler grafikte "
-                      "gri gösterilmiş ve λ<sub>max</sub> aramasına dahil edilmemiştir.")
+        method.append(T(f"Güvenilmez bölgeler ({rngs}): A > 3 veya komşu noktalar arasında "
+                        "ani sıçrama (detektöre yetersiz ışık / doyma). Bu bölgeler grafikte "
+                        "gri gösterilmiş ve λ<sub>max</sub> aramasına dahil edilmemiştir.",
+                        f"Unreliable regions ({rngs}): A > 3 or abrupt point-to-point jumps "
+                        "(insufficient light at the detector / saturation). These regions are shaded "
+                        "grey and were excluded from the λ<sub>max</sub> search."))
     if s.get("smoothing_window", 0) > 3:
-        method.append(f"Gürültü azaltma: Savitzky–Golay filtresi ({s['smoothing_window']} nokta, "
-                      "3. derece polinom).")
+        method.append(T(f"Gürültü azaltma: Savitzky–Golay filtresi ({s['smoothing_window']} nokta, "
+                        "3. derece polinom).",
+                        f"Noise reduction: Savitzky–Golay filter ({s['smoothing_window']} points, "
+                        "3rd-order polynomial)."))
     cal = analysis.calibration
     if cal is not None:
-        src = ("kör çözeltinin tekrar ölçümlerinin standart sapması"
-               if cal.sigma_source == "blank" else "regresyonun artık standart sapması (s<sub>y/x</sub>)")
-        method.append(f"Tayin ve ölçüm sınırları (ICH Q2): <b>LOD = 3.3·σ/S</b>, "
-                      f"<b>LOQ = 10·σ/S</b>; σ = {src}.")
-        method.append("Numune konsantrasyonlarının belirsizliği kalibrasyon doğrusundan "
-                      "s<sub>x0</sub> = (s<sub>y/x</sub>/S)·√(1/m + 1/n + (ȳ₀ − ȳ)² / (S²·Σ(xᵢ − x̄)²)) "
-                      "ile hesaplanmıştır (m: numune tekrar sayısı, n: standart sayısı).")
+        src = (T("kör çözeltinin tekrar ölçümlerinin standart sapması",
+                 "the standard deviation of replicate blank measurements")
+               if cal.sigma_source == "blank" else
+               T("regresyonun artık standart sapması (s<sub>y/x</sub>)",
+                 "the residual standard deviation of the regression (s<sub>y/x</sub>)"))
+        method.append(T(f"Tayin ve ölçüm sınırları (ICH Q2): <b>LOD = 3.3·σ/S</b>, "
+                        f"<b>LOQ = 10·σ/S</b>; σ = {src}.",
+                        f"Limits of detection and quantification (ICH Q2): <b>LOD = 3.3·σ/S</b>, "
+                        f"<b>LOQ = 10·σ/S</b>, where σ is {src}."))
+        method.append(T("Numune konsantrasyonlarının belirsizliği kalibrasyon doğrusundan "
+                        "s<sub>x0</sub> = (s<sub>y/x</sub>/S)·√(1/m + 1/n + (ȳ₀ − ȳ)² / (S²·Σ(xᵢ − x̄)²)) "
+                        "ile hesaplanmıştır (m: numune tekrar sayısı, n: standart sayısı).",
+                        "The uncertainty of sample concentrations was obtained from the calibration line as "
+                        "s<sub>x0</sub> = (s<sub>y/x</sub>/S)·√(1/m + 1/n + (ȳ₀ − ȳ)² / (S²·Σ(xᵢ − x̄)²)) "
+                        "(m: number of sample replicates, n: number of standards)."))
     story += [Paragraph(m, st["body"]) for m in method]
 
     # --- Spektrum ---
@@ -172,13 +243,15 @@ def build_uvvis_report(analysis: UVVisAnalysis, info: ReportInfo | None = None) 
     if analysis.wavelength_nm is not None:
         fig = plot_spectrum(analysis.wavelength_nm, analysis.absorbance_processed,
                             lambda_max=analysis.lambda_max, unreliable=analysis.unreliable,
-                            title=f"{info.analyte} UV-Vis spektrumu".strip())
+                            title=f"{info.analyte} {T('UV-Vis spektrumu', 'UV-Vis spectrum')}".strip(),
+                            lang=lang)
         lm = analysis.lambda_max
         story.append(KeepTogether([
-            Paragraph(f"{sec}. Absorpsiyon spektrumu", st["h2"]),
+            Paragraph(f"{sec}. {T('Absorpsiyon spektrumu', 'Absorption spectrum')}", st["h2"]),
             _fig_image(fig, 15),
-            Paragraph(f"Şekil {fig_no}. İşlenmiş absorpsiyon spektrumu. "
-                      f"λ<sub>max</sub> = {lm[0]:.0f} nm, A = {lm[1]:.3f}.", st["small"]),
+            Paragraph(T(f"Şekil {fig_no}. İşlenmiş absorpsiyon spektrumu. ",
+                        f"Figure {fig_no}. Processed absorption spectrum. ")
+                      + f"λ<sub>max</sub> = {lm[0]:.0f} nm, A = {lm[1]:.3f}.", st["small"]),
         ]))
         sec += 1
         fig_no += 1
@@ -186,39 +259,41 @@ def build_uvvis_report(analysis: UVVisAnalysis, info: ReportInfo | None = None) 
     # --- Kalibrasyon ---
     if cal is not None:
         std = analysis.standards
-        fig = plot_calibration(std["concentration_mol_L"], std["absorbance"], cal)
+        fig = plot_calibration(std["concentration_mol_L"], std["absorbance"], cal, lang=lang)
         story.append(KeepTogether([
-            Paragraph(f"{sec}. Kalibrasyon", st["h2"]),
+            Paragraph(f"{sec}. {T('Kalibrasyon', 'Calibration')}", st["h2"]),
             _fig_image(fig, 11),
-            Paragraph(f"Şekil {fig_no}. Kalibrasyon standartları ve doğrusal regresyon.", st["small"]),
+            Paragraph(T(f"Şekil {fig_no}. Kalibrasyon standartları ve doğrusal regresyon.",
+                        f"Figure {fig_no}. Calibration standards and linear regression."), st["small"]),
         ]))
         story.append(Spacer(1, 6))
         params = [
-            ["Parametre", "Değer", "Birim"],
-            ["Eğim, S", fmt_with_uncertainty(cal.slope, cal.slope_stderr), "L·mol⁻¹"],
-            ["Kesim noktası, a", fmt_with_uncertainty(cal.intercept, cal.intercept_stderr), "—"],
+            [T("Parametre", "Parameter"), T("Değer", "Value"), T("Birim", "Unit")],
+            [T("Eğim, S", "Slope, S"), fmt_with_uncertainty(cal.slope, cal.slope_stderr), "L·mol⁻¹"],
+            [T("Kesim noktası, a", "Intercept, a"), fmt_with_uncertainty(cal.intercept, cal.intercept_stderr), "—"],
             ["R²", f"{cal.r_squared:.5f}", "—"],
-            ["s<sub>y/x</sub>", fmt_sci(cal.s_yx), "absorbans"],
-            ["Molar absorptivite, ε", fmt_sci(cal.molar_absorptivity, 4), "L·mol⁻¹·cm⁻¹"],
-            [f"σ ({'kör' if cal.sigma_source == 'blank' else 's<sub>y/x</sub>'})",
-             fmt_sci(cal.sigma), "absorbans"],
+            ["s<sub>y/x</sub>", fmt_sci(cal.s_yx), T("absorbans", "absorbance")],
+            [T("Molar absorptivite, ε", "Molar absorptivity, ε"), fmt_sci(cal.molar_absorptivity, 4),
+             "L·mol⁻¹·cm⁻¹"],
+            [f"σ ({T('kör', 'blank') if cal.sigma_source == 'blank' else 's<sub>y/x</sub>'})",
+             fmt_sci(cal.sigma), T("absorbans", "absorbance")],
             ["LOD", fmt_sci(cal.lod_mol_L), "mol/L"],
             ["LOQ", fmt_sci(cal.loq_mol_L), "mol/L"],
-            ["Standart sayısı, n", str(cal.n), "—"],
+            [T("Standart sayısı, n", "Number of standards, n"), str(cal.n), "—"],
         ]
         story.append(KeepTogether([
-            Paragraph(f"Tablo {tab_no}. Kalibrasyon parametreleri "
-                      "(± değerler standart hatadır).", st["small"]),
+            Paragraph(T(f"Tablo {tab_no}. Kalibrasyon parametreleri (± değerler standart hatadır).",
+                        f"Table {tab_no}. Calibration parameters (± values are standard errors)."), st["small"]),
             _table(params, [5, 6, 4], st),
         ]))
-        # Standartlar: aynı konsantrasyondaki tekrarlar tek satırda özetlenir.
         g = std.groupby("concentration_mol_L")["absorbance"]
-        rows = [["c (mol/L)", "n", "Ortalama A", "Std. sapma A"]]
+        rows = [["c (mol/L)", "n", T("Ortalama A", "Mean A"), T("Std. sapma A", "SD of A")]]
         for c, grp in g:
             rows.append([fmt_sci(c), str(len(grp)), f"{grp.mean():.4f}",
                          f"{grp.std(ddof=1):.4f}" if len(grp) > 1 else "—"])
         story += [Spacer(1, 6), KeepTogether([
-            Paragraph(f"Tablo {tab_no + 1}. Kalibrasyon standartları.", st["small"]),
+            Paragraph(T(f"Tablo {tab_no + 1}. Kalibrasyon standartları.",
+                        f"Table {tab_no + 1}. Calibration standards."), st["small"]),
             _table(rows, [4, 2, 4, 4], st),
         ])]
         sec += 1
@@ -226,37 +301,32 @@ def build_uvvis_report(analysis: UVVisAnalysis, info: ReportInfo | None = None) 
 
     # --- Numuneler ---
     if analysis.samples:
-        rows = [["Numune", "n", "Ortalama A", "c (mol/L)", "Durum"]]
+        rows = [[T("Numune", "Sample"), "n", T("Ortalama A", "Mean A"), "c (mol/L)", T("Durum", "Status")]]
         for r in analysis.samples:
             c_txt = (f"< {fmt_sci(cal.lod_mol_L)}" if r.status == "< LOD"
                      else fmt_with_uncertainty(r.concentration_mol_L, r.uncertainty_mol_L))
-            rows.append([r.name, str(r.n_replicates), f"{r.mean_absorbance:.4f}", c_txt, r.status])
+            rows.append([r.name, str(r.n_replicates), f"{r.mean_absorbance:.4f}", c_txt,
+                         status_text(r.status, lang)])
         story.append(KeepTogether([
-            Paragraph(f"{sec}. Numune sonuçları", st["h2"]),
-            Paragraph(f"Tablo {tab_no}. Numune sonuçları.", st["small"]),
+            Paragraph(f"{sec}. {T('Numune sonuçları', 'Sample results')}", st["h2"]),
+            Paragraph(T(f"Tablo {tab_no}. Numune sonuçları.", f"Table {tab_no}. Sample results."), st["small"]),
             _table(rows, [3.5, 1.2, 2.6, 5.4, 4.3], st),
             Spacer(1, 3),
-            Paragraph(
-                "c ± s<sub>x0</sub>. Durum: “LOD–LOQ arası” = analit tespit edildi ancak "
-                "güvenilir sayısal değer verilemez; “Aralık dışı” = en derişik standardın "
-                "üstünde, numune seyreltilip tekrar ölçülmelidir.", st["small"]),
+            Paragraph(T("c ± s<sub>x0</sub>. Durum: “LOD–LOQ arası” = analit tespit edildi ancak "
+                        "güvenilir sayısal değer verilemez; “Aralık dışı” = en derişik standardın "
+                        "üstünde, numune seyreltilip tekrar ölçülmelidir.",
+                        "c ± s<sub>x0</sub>. Status: “between LOD and LOQ” = analyte detected but not "
+                        "reliably quantifiable; “above range” = above the most concentrated standard, the "
+                        "sample should be diluted and re-measured."), st["small"]),
         ]))
         sec += 1
 
     # --- Uyarılar ---
     warnings = list(cal.warnings) if cal else []
     if warnings:
-        story.append(Paragraph(f"{sec}. Uyarılar", st["h2"]))
-        story += [Paragraph(f"• {w}", st["body"]) for w in warnings]
+        story.append(Paragraph(f"{sec}. {T('Uyarılar', 'Remarks')}", st["h2"]))
+        story += [Paragraph(f"• {localize(w, lang)}", st["body"]) for w in warnings]
         sec += 1
 
-    if info.notes:
-        story.append(Paragraph(f"{sec}. Notlar", st["h2"]))
-        story.append(Paragraph(info.notes.replace("\n", "<br/>"), st["body"]))
-
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
-                            topMargin=1.8 * cm, bottomMargin=2 * cm,
-                            title=info.title, author=info.author)
-    doc.build(story, onFirstPage=_footer, onLaterPages=_footer)
-    return buf.getvalue()
+    story += discussion_story(info, st, sec)
+    return build_pdf(story, info, info.title or T("UV-Vis Raporu", "UV-Vis Report"))

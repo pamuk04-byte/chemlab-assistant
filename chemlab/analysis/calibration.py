@@ -24,6 +24,8 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import stats
 
+from chemlab.i18n import Msg
+
 # Beer-Lambert'in güvenilir doğrusal olduğu kabul edilen üst absorbans sınırı.
 LINEAR_ABSORBANCE_LIMIT = 1.0
 # Bunun altındaki R² için uyarı verilir. Öğrenci labı koşulları için 0.900 seçildi;
@@ -99,13 +101,10 @@ def linear_calibration(
         # Örneklem standart sapması: s = sqrt( Σ(xi - x̄)² / (n - 1) )  → ddof=1
         sigma, sigma_source = float(np.std(blank, ddof=1)), "blank"
         if blank.size < MIN_BLANK_REPLICATES:
-            warnings.append(
-                f"Kör yalnızca {blank.size} kez ölçülmüş (önerilen ≥ {MIN_BLANK_REPLICATES}): "
-                "LOD/LOQ tahmini kaba olabilir."
-            )
+            warnings.append(Msg("cal.few_blanks", n=blank.size, min_n=MIN_BLANK_REPLICATES))
     else:
         sigma, sigma_source = s_yx, "s_yx"
-        warnings.append("Kör ölçümü verilmedi: LOD/LOQ için σ olarak s_y/x kullanıldı.")
+        warnings.append(Msg("cal.no_blank"))
 
     # LOD = 3.3·σ/S ve LOQ = 10·σ/S (ICH Q2(R1)).
     lod = 3.3 * sigma / fit.slope
@@ -113,18 +112,12 @@ def linear_calibration(
 
     r2 = float(fit.rvalue**2)
     if r2 < r2_threshold:
-        warnings.append(f"R² = {r2:.4f} < {r2_threshold}: doğrusallık zayıf olabilir.")
+        warnings.append(Msg("cal.low_r2", r2=r2, thr=r2_threshold))
     if a.max() > LINEAR_ABSORBANCE_LIMIT:
-        warnings.append(
-            f"En yüksek absorbans {a.max():.3f} > {LINEAR_ABSORBANCE_LIMIT}: "
-            "Beer-Lambert doğrusallığından sapma olabilir, seyreltmeyi düşünün."
-        )
+        warnings.append(Msg("cal.high_abs", amax=float(a.max()), lim=LINEAR_ABSORBANCE_LIMIT))
     # Kesim noktası 0'dan istatistiksel olarak farklı mı? |a| > 2·SE(a) kaba kontrolü (~%95).
     if abs(fit.intercept) > 2 * fit.intercept_stderr:
-        warnings.append(
-            f"Kesim noktası ({fit.intercept:.4f}) sıfırdan anlamlı farklı: "
-            "kör düzeltmesini veya baseline'ı kontrol edin."
-        )
+        warnings.append(Msg("cal.intercept", a=float(fit.intercept)))
 
     return CalibrationResult(
         slope=float(fit.slope),

@@ -1,99 +1,100 @@
-"""IR analizinden PDF lab raporu."""
+"""IR analizinden PDF lab raporu (TR/EN)."""
 from __future__ import annotations
 
-import io
-from datetime import date
-
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.units import cm
-from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, TableStyle
+from reportlab.platypus import KeepTogether, Paragraph
 
 from chemlab.analysis.ir import FINGERPRINT_BELOW_CM1, IRAnalysis
+from chemlab.i18n import localize, text, tr_en
 from chemlab.plotting import plot_ir_spectrum
 from chemlab.processing.ir import absorbance_to_transmittance
 from chemlab.report.pdf import (
-    HEADER_BG, ReportInfo, _fig_image, _footer, _register_fonts, _styles, _table,
+    ReportInfo, _fig_image, _register_fonts, _styles, _table, build_pdf, discussion_story,
+    header_story,
 )
 
-_Y_KIND_TEXT = {"percent_t": "%T", "fraction_t": "T (0–1)", "absorbance": "absorbans"}
+_Y_KIND_TEXT = {"percent_t": ("%T", "%T"), "fraction_t": ("T (0–1)", "T (0–1)"),
+                "absorbance": ("absorbans", "absorbance")}
 
 
 def build_ir_report(analysis: IRAnalysis, info: ReportInfo | None = None) -> bytes:
     """IR analiz sonucundan PDF lab raporu üretir.
 
-    Bölümler: deney bilgileri, yöntem, spektrum, pik tablosu ve aday atamalar,
-    fonksiyonel grup yorumu.
+    Bölümler: (Purpose), yöntem, spektrum, pik tablosu ve aday atamalar, fonksiyonel grup
+    yorumu, (Discussion).
 
     Args:
         analysis: :func:`chemlab.analysis.analyze_ir` sonucu.
-        info: Başlık bilgileri.
+        info: Başlık bilgileri; ``info.language`` rapor dilini belirler.
 
     Returns:
         PDF baytları.
     """
     _register_fonts()
-    info = info or ReportInfo(title="IR Spektroskopisi Analiz Raporu")
+    info = info or ReportInfo()
+    lang = info.language
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     st = _styles()
     s = analysis.settings
-    story: list = [Paragraph(info.title, st["title"])]
+    story = header_story(info, st, ("IR Spektroskopisi Analiz Raporu", "IR Spectroscopy Analysis Report"))
 
-    meta = [("Deney", info.experiment), ("Numune", info.analyte), ("Hazırlayan", info.author),
-            ("Cihaz", info.instrument),
-            ("Tarih", info.report_date or date.today().strftime("%d.%m.%Y"))]
-    meta = [[k, v] for k, v in meta if v]
-    if meta:
-        t = _table(meta, [3.5, 13.5], st, header=False)
-        t.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, -1), HEADER_BG)]))
-        story += [t, Spacer(1, 6)]
-
-    story.append(Paragraph("1. Yöntem", st["h2"]))
+    story.append(Paragraph(T("1. Yöntem", "1. Method"), st["h2"]))
+    ykind = T(*_Y_KIND_TEXT.get(analysis.y_kind, (analysis.y_kind, analysis.y_kind)))
     method = [
-        f"Spektrum dosyasındaki y değerleri {_Y_KIND_TEXT.get(analysis.y_kind, analysis.y_kind)} "
-        "olarak okunmuş; pik bulma absorbans üzerinde yapılmıştır: "
-        "<b>A = 2 − log<sub>10</sub>(%T)</b>.",
-        f"Savitzky–Golay smoothing ({s['smoothing_window']} nokta, 3. derece). Pik eşiği: "
-        f"belirginlik ≥ absorbans aralığının %{100 * s['rel_prominence']:.0f}'i.",
-        "Aday atamalar standart IR korelasyon tablolarından (Pavia; Silverstein) yapılmıştır. "
-        f"{FINGERPRINT_BELOW_CM1:.0f} cm⁻¹ altı parmak izi bölgesidir; buradaki atamalar "
-        "tek başına tanımlama için kullanılmamalıdır. Şiddet sınıfı, en güçlü banda göredir "
-        "(güçlü &gt; %60, orta %25–60, zayıf &lt; %25).",
+        T(f"Spektrum dosyasındaki y değerleri {ykind} olarak okunmuş; pik bulma absorbans üzerinde "
+          "yapılmıştır: <b>A = 2 − log<sub>10</sub>(%T)</b>.",
+          f"The y values in the spectrum file were read as {ykind}; peak picking was performed on "
+          "absorbance: <b>A = 2 − log<sub>10</sub>(%T)</b>."),
+        T(f"Savitzky–Golay smoothing ({s['smoothing_window']} nokta, 3. derece). Pik eşiği: belirginlik ≥ "
+          f"absorbans aralığının %{100 * s['rel_prominence']:.0f}'i.",
+          f"Savitzky–Golay smoothing ({s['smoothing_window']} points, 3rd order). Peak threshold: prominence ≥ "
+          f"{100 * s['rel_prominence']:.0f}% of the absorbance range."),
+        T("Aday atamalar standart IR korelasyon tablolarından (Pavia; Silverstein) yapılmıştır. "
+          f"{FINGERPRINT_BELOW_CM1:.0f} cm⁻¹ altı parmak izi bölgesidir; buradaki atamalar tek başına tanımlama "
+          "için kullanılmamalıdır. Şiddet sınıfı en güçlü banda göredir (güçlü &gt; %60, orta %25–60, zayıf &lt; %25).",
+          "Candidate assignments are based on standard IR correlation tables (Pavia; Silverstein). The region "
+          f"below {FINGERPRINT_BELOW_CM1:.0f} cm⁻¹ is the fingerprint region; assignments there should not be "
+          "used alone for identification. Intensity classes are relative to the strongest band "
+          "(strong &gt; 60%, medium 25–60%, weak &lt; 25%)."),
     ]
     story += [Paragraph(m, st["body"]) for m in method]
 
     df = analysis.spectrum
     fig = plot_ir_spectrum(df["wavenumber_cm-1"], absorbance_to_transmittance(analysis.absorbance_smoothed),
-                           analysis.peaks, title=f"{info.analyte} IR spektrumu".strip())
+                           analysis.peaks, title=f"{info.analyte} {T('IR spektrumu', 'IR spectrum')}".strip(),
+                           lang=lang)
     story.append(KeepTogether([
-        Paragraph("2. Spektrum", st["h2"]),
+        Paragraph(T("2. Spektrum", "2. Spectrum"), st["h2"]),
         _fig_image(fig, 17),
-        Paragraph("Şekil 1. IR spektrumu (smoothing uygulanmış). Gri alan: parmak izi bölgesi; "
-                  "en güçlü bantlar dalga sayısıyla etiketlenmiştir.", st["small"]),
+        Paragraph(T("Şekil 1. IR spektrumu (smoothing uygulanmış). Gri alan: parmak izi bölgesi; en güçlü "
+                    "bantlar dalga sayısıyla etiketlenmiştir.",
+                    "Figure 1. IR spectrum (smoothed). Grey area: fingerprint region; the strongest bands are "
+                    "labelled with their wavenumbers."), st["small"]),
     ]))
 
-    story.append(Paragraph("3. Pikler ve aday atamalar", st["h2"]))
-    rows = [["ν̃ (cm⁻¹)", "%T", "Şiddet", "FWHM (cm⁻¹)", "Olası atama", "Diğer adaylar"]]
+    story.append(Paragraph(T("3. Pikler ve aday atamalar", "3. Peaks and candidate assignments"), st["h2"]))
+    rows = [["ν̃ (cm⁻¹)", "%T", T("Şiddet", "Intensity"), "FWHM (cm⁻¹)",
+             T("Olası atama", "Likely assignment"), T("Diğer adaylar", "Other candidates")]]
+    fp = T("parmak izi", "fingerprint")
     for _, p in analysis.peaks.iterrows():
-        rows.append([f"{p['wavenumber_cm-1']:.0f}", f"{p['transmittance_pct']:.1f}", p["intensity"],
-                     f"{p['fwhm_cm-1']:.0f}",
-                     p["assignment"] + (" <i>(parmak izi)</i>" if p["region"] == "parmak izi" else ""),
-                     p["alternatives"] or "—"])
-    story.append(Paragraph("Tablo 1. Tespit edilen pikler (yüksek dalga sayısından düşüğe).", st["small"]))
+        assign = p["assignment_en"] if lang == "en" else p["assignment"]
+        alts = p["alternatives_en"] if lang == "en" else p["alternatives"]
+        rows.append([f"{p['wavenumber_cm-1']:.0f}", f"{p['transmittance_pct']:.1f}",
+                     text(f"ir.intensity.{p['intensity']}", lang), f"{p['fwhm_cm-1']:.0f}",
+                     assign + (f" <i>({fp})</i>" if p["region"] == "parmak izi" else ""), alts or "—"])
+    story.append(Paragraph(T("Tablo 1. Tespit edilen pikler (yüksek dalga sayısından düşüğe).",
+                             "Table 1. Detected peaks (from high to low wavenumber)."), st["small"]))
     story.append(_table(rows, [1.8, 1.4, 1.6, 1.9, 6.0, 4.3], st))
 
-    story.append(Paragraph("4. Fonksiyonel grup yorumu", st["h2"]))
+    story.append(Paragraph(T("4. Fonksiyonel grup yorumu", "4. Functional group interpretation"), st["h2"]))
     if analysis.summary:
-        story += [Paragraph(f"• {x}", st["body"]) for x in analysis.summary]
+        story += [Paragraph(f"• {localize(x, lang)}", st["body"]) for x in analysis.summary]
     else:
-        story.append(Paragraph("Tanısal bant kombinasyonu bulunamadı.", st["body"]))
-    story.append(Paragraph("Bu yorumlar otomatik önerilerdir; kesin yapı tayini için diğer "
-                           "verilerle (erime noktası, NMR, MS, referans spektrum) "
-                           "desteklenmelidir.", st["small"]))
-    if info.notes:
-        story.append(Paragraph("5. Notlar", st["h2"]))
-        story.append(Paragraph(info.notes.replace("\n", "<br/>"), st["body"]))
-
-    buf = io.BytesIO()
-    SimpleDocTemplate(buf, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm, topMargin=1.8 * cm,
-                      bottomMargin=2 * cm, title=info.title, author=info.author
-                      ).build(story, onFirstPage=_footer, onLaterPages=_footer)
-    return buf.getvalue()
+        story.append(Paragraph(T("Tanısal bant kombinasyonu bulunamadı.",
+                                 "No diagnostic band combination was found."), st["body"]))
+    story.append(Paragraph(T("Bu yorumlar otomatik önerilerdir; kesin yapı tayini için diğer verilerle "
+                             "(erime noktası, NMR, MS, referans spektrum) desteklenmelidir.",
+                             "These interpretations are automatic suggestions; a definitive structure assignment "
+                             "should be supported by other data (melting point, NMR, MS, reference spectrum)."),
+                           st["small"]))
+    story += discussion_story(info, st, 5)
+    return build_pdf(story, info, info.title or T("IR Raporu", "IR Report"))

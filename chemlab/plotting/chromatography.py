@@ -10,12 +10,14 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from chemlab.analysis.chromatography import BASELINE_RS, simulate_chromatogram
+from chemlab.i18n import text
 from chemlab.plotting.uvvis import DATA_COLOR, FIT_COLOR, TEXT_COLOR, _style_axes
 
 SECOND_COLOR = "#d9730d"  # ikinci bileşen (mavi ile renk körlüğünde ayırt edilebilir turuncu)
 
 
-def plot_simulated_pair(row: pd.Series, names: tuple[str, str] = ("1", "2"), ax=None) -> Figure:
+def plot_simulated_pair(row: pd.Series, names: tuple[str, str] = ("1", "2"), ax=None,
+                        lang: str = "tr") -> Figure:
     """Bir koşuldaki iki pikin Gauss simülasyonunu (ayrı + toplam) çizer.
 
     Args:
@@ -33,7 +35,7 @@ def plot_simulated_pair(row: pd.Series, names: tuple[str, str] = ("1", "2"), ax=
     p1 = simulate_chromatogram([(names[0], row["tR1"], row["wh1"])], t, [h1])
     p2 = simulate_chromatogram([(names[1], row["tR2"], row["wh2"])], t, [h2])
     # Toplam (dedektörün göreceği) sinyal arkada açık gri; bileşenler üstte renkli.
-    ax.plot(t, p1 + p2, color="#b8bcc2", linewidth=3, label="Toplam sinyal")
+    ax.plot(t, p1 + p2, color="#b8bcc2", linewidth=3, label=text("plot.total_signal", lang))
     ax.plot(t, p1, color=DATA_COLOR, linewidth=1.2, label=names[0])
     ax.plot(t, p2, color=SECOND_COLOR, linewidth=1.2, label=names[1])
     ok = row["Rs"] >= BASELINE_RS
@@ -48,7 +50,7 @@ def plot_simulated_pair(row: pd.Series, names: tuple[str, str] = ("1", "2"), ax=
     return fig or ax.figure
 
 
-def plot_conditions_grid(df: pd.DataFrame, names: tuple[str, str]) -> Figure:
+def plot_conditions_grid(df: pd.DataFrame, names: tuple[str, str], lang: str = "tr") -> Figure:
     """Her koşul için simüle kromatogram: küçük çoklu grafikler (aynı ölçek değil, her biri
     kendi t aralığında; karşılaştırma Rs ve örtüşme şekli üzerinden)."""
     n = len(df)
@@ -56,7 +58,7 @@ def plot_conditions_grid(df: pd.DataFrame, names: tuple[str, str]) -> Figure:
     rows = int(np.ceil(n / cols))
     fig, axes = plt.subplots(rows, cols, figsize=(3.4 * cols, 2.5 * rows), squeeze=False)
     for ax, (_, r) in zip(axes.flat, df.iterrows()):
-        plot_simulated_pair(r, names, ax=ax)
+        plot_simulated_pair(r, names, ax=ax, lang=lang)
     for ax in list(axes.flat)[n:]:
         ax.set_visible(False)
     h, l = axes.flat[0].get_legend_handles_labels()
@@ -65,7 +67,7 @@ def plot_conditions_grid(df: pd.DataFrame, names: tuple[str, str]) -> Figure:
     return fig
 
 
-def plot_resolution_trends(df: pd.DataFrame) -> Figure:
+def plot_resolution_trends(df: pd.DataFrame, lang: str = "tr") -> Figure:
     """Rs'nin sıcaklık (sabit akış) ve akış hızı (sabit sıcaklık) ile değişimi.
 
     Tek eksende iki farklı ölçek kullanılmaz; iki ayrı panel çizilir. Rs = 1.5 çizgisi
@@ -77,8 +79,8 @@ def plot_resolution_trends(df: pd.DataFrame) -> Figure:
     by_t = df[df["flow_mL_min"] == flow_mode].sort_values("temperature_C")
     by_f = df[df["temperature_C"] == temp_mode].sort_values("flow_mL_min")
     for ax, sub, x, xlabel, title in [
-        (a1, by_t, "temperature_C", "Kolon sıcaklığı (°C)", f"Akış {flow_mode:g} mL/min"),
-        (a2, by_f, "flow_mL_min", "Akış hızı (mL/min)", f"Kolon {temp_mode:g} °C"),
+        (a1, by_t, "temperature_C", text("plot.col_temp", lang), text("plot.at_flow", lang, F=flow_mode)),
+        (a2, by_f, "flow_mL_min", text("plot.flow_rate", lang), text("plot.at_temp", lang, T=temp_mode)),
     ]:
         ax.axhline(BASELINE_RS, color=FIT_COLOR, linewidth=0.9, linestyle=":")
         ax.plot(sub[x], sub["Rs"], "-o", color=DATA_COLOR, linewidth=1.5, markersize=7,
@@ -91,15 +93,15 @@ def plot_resolution_trends(df: pd.DataFrame) -> Figure:
         ax.set_xticks(sub[x])
         _style_axes(ax)
     # Sınır çizgisinin etiketi grafik alanının dışında (veri etiketleriyle çakışmasın).
-    a2.text(1.02, BASELINE_RS, "Rs = 1.5\n(taban\nayrılması)", transform=a2.get_yaxis_transform(),
+    a2.text(1.02, BASELINE_RS, text("plot.rs_line", lang), transform=a2.get_yaxis_transform(),
             va="center", ha="left", fontsize=7.5, color=FIT_COLOR)
-    a1.set_ylabel("Çözünürlük, Rs")
+    a1.set_ylabel(text("plot.resolution", lang))
     a1.set_ylim(0, max(df["Rs"].max() * 1.2, BASELINE_RS * 1.3))
     fig.tight_layout()
     return fig
 
 
-def plot_bp_vs_retention(ident: pd.DataFrame) -> Figure:
+def plot_bp_vs_retention(ident: pd.DataFrame, lang: str = "tr") -> Figure:
     """Kaynama noktası – alıkonma süresi ilişkisi (apolar kolonda elüsyon sırası ≈ kn sırası).
 
     Args:
@@ -111,9 +113,9 @@ def plot_bp_vs_retention(ident: pd.DataFrame) -> Figure:
     for _, r in ident.iterrows():
         ax.annotate(r["name"], (r["bp_C"], r["tR"]), xytext=(6, -3), textcoords="offset points",
                     fontsize=8.5, color=TEXT_COLOR)
-    ax.set_xlabel("Kaynama noktası (°C)")
-    ax.set_ylabel("Alıkonma süresi, t_R (min)")
-    ax.set_title("Kaynama noktası ve alıkonma süresi", loc="left", color=TEXT_COLOR)
+    ax.set_xlabel(text("plot.bp", lang))
+    ax.set_ylabel(text("plot.tr", lang))
+    ax.set_title(text("plot.bp_title", lang), loc="left", color=TEXT_COLOR)
     ax.set_xlim(ident["bp_C"].min() - 10, ident["bp_C"].max() + 30)
     _style_axes(ax)
     fig.tight_layout()

@@ -11,6 +11,7 @@ from chemlab.analysis import analyze_ir
 from chemlab.io import read_ir_spectrum
 from chemlab.plotting import plot_ir_spectrum
 from chemlab.processing import absorbance_to_transmittance
+from chemlab.i18n import tr_en
 from chemlab.report import ReportInfo, build_ir_report
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "data" / "examples"
@@ -82,15 +83,19 @@ with tab_peaks:
 @st.fragment
 def _report_section(res, default_name):
     st.subheader("PDF lab raporu")
+    lang = "en" if st.radio("Rapor dili / Report language", ["English", "Türkçe"], horizontal=True,
+                            key="ir_lang") == "English" else "tr"
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     c1, c2 = st.columns(2)
     info = ReportInfo(
-        title="IR Spektroskopisi Analiz Raporu",
-        experiment=c1.text_input("Deney adı", "IR ile fonksiyonel grup tayini"),
-        analyte=c2.text_input("Numune", default_name),
-        author=c1.text_input("Hazırlayan"),
-        instrument=c2.text_input("Cihaz", "FTIR spektrometre (ATR)"),
-        report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
-        notes=st.text_area("Notlar / tartışma (isteğe bağlı)"),
+        experiment=c1.text_input(T("Deney adı", "Experiment"), T("IR ile fonksiyonel grup tayini", "Functional group identification by IR spectroscopy")),
+        analyte=c2.text_input(T("Numune", "Sample"), default_name),
+        author=c1.text_input(T("Hazırlayan", "Prepared by")),
+        instrument=c2.text_input(T("Cihaz", "Instrument"), T("FTIR spektrometre (ATR)", "FTIR spectrometer (ATR)")),
+        report_date=c1.date_input(T("Tarih", "Date"), date.today()).strftime("%d %B %Y" if lang == "en" else "%d.%m.%Y"),
+        purpose=st.text_area(T("Amaç (isteğe bağlı)", "Purpose (optional)")),
+        notes=st.text_area(T("Tartışma / notlar (isteğe bağlı)", "Discussion (optional)")),
+        language=lang,
     )
     if st.button("PDF oluştur", type="primary"):
         with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):

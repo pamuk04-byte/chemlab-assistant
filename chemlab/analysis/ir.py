@@ -17,6 +17,8 @@ import numpy as np
 import pandas as pd
 from scipy.signal import find_peaks, peak_widths
 
+from chemlab.i18n import Msg
+
 FINGERPRINT_BELOW_CM1 = 1500.0
 BROAD_FWHM_CM1 = 100.0  # bundan geniş bant "geniş" sayılır (ör. H-bağlı O–H)
 SHARP_FWHM_CM1 = 40.0   # bundan dar pik, tipik olarak geniş bir banda atanmaz
@@ -53,6 +55,8 @@ CORRELATION_TABLE: tuple[IRBand, ...] = (
     IRBand(1705, 1725, "Keton C=O", "C=O gerilme", "güçlü"),
     IRBand(1700, 1725, "Karboksilik asit C=O", "C=O gerilme", "güçlü; geniş O–H ile doğrula"),
     IRBand(1680, 1700, "Konjuge / aromatik C=O", "C=O gerilme", "konjugasyon frekansı düşürür"),
+    IRBand(1650, 1680, "Karboksilik asit C=O (H-bağlı)", "C=O gerilme (molekül içi H-bağı)",
+           "ör. salisilik asit ~1655; geniş O–H ile doğrula"),
     IRBand(1630, 1690, "Amid C=O (amid I)", "C=O gerilme", "güçlü"),
     IRBand(1620, 1680, "Alken C=C", "C=C gerilme", "orta-zayıf"),
     IRBand(1450, 1610, "Aromatik halka C=C", "halka gerilme (~1600 ve ~1475)", "orta, çoğu kez çift"),
@@ -67,6 +71,41 @@ CORRELATION_TABLE: tuple[IRBand, ...] = (
     IRBand(675, 900, "Aromatik =C–H", "düzlem dışı bükülme (yer değiştirme deseni)", "güçlü"),
     IRBand(600, 800, "Alkil klorür C–Cl", "C–Cl gerilme", "güçlü"),
 )
+
+
+# Rapor İngilizce istendiğinde kullanılan karşılıklar (Türkçe ad → İngilizce ad).
+GROUP_EN = {
+    "Alkol / fenol O–H": "Alcohol / phenol O–H", "Alkol O–H (serbest)": "Alcohol O–H (free)",
+    "Karboksilik asit O–H": "Carboxylic acid O–H", "Amin / amid N–H": "Amine / amide N–H",
+    "Terminal alkin ≡C–H": "Terminal alkyne ≡C–H", "Alken / aromatik =C–H": "Alkene / aromatic =C–H",
+    "Alkan C–H": "Alkane C–H", "Aldehit C–H": "Aldehyde C–H", "Nitril C≡N": "Nitrile C≡N",
+    "Alkin C≡C": "Alkyne C≡C", "Atmosferik CO₂": "Atmospheric CO₂",
+    "Anhidrit / asit klorür C=O": "Anhydride / acid chloride C=O", "Ester C=O": "Ester C=O",
+    "Aldehit C=O": "Aldehyde C=O", "Keton C=O": "Ketone C=O", "Karboksilik asit C=O": "Carboxylic acid C=O",
+    "Konjuge / aromatik C=O": "Conjugated / aromatic C=O",
+    "Karboksilik asit C=O (H-bağlı)": "Carboxylic acid C=O (H-bonded)",
+    "Amid C=O (amid I)": "Amide C=O (amide I)", "Alken C=C": "Alkene C=C",
+    "Aromatik halka C=C": "Aromatic ring C=C", "Amin N–H": "Amine N–H", "Nitro N–O": "Nitro N–O",
+    "Alkan CH₂ / CH₃": "Alkane CH₂ / CH₃", "Alkan CH₃": "Alkane CH₃",
+    "Alkol / eter / ester / asit C–O": "Alcohol / ether / ester / acid C–O", "Amin C–N": "Amine C–N",
+    "Aromatik =C–H": "Aromatic =C–H", "Alkil klorür C–Cl": "Alkyl chloride C–Cl",
+}
+VIBRATION_EN = {
+    "O–H gerilme (H-bağlı)": "O–H stretch (H-bonded)", "O–H gerilme": "O–H stretch",
+    "N–H gerilme": "N–H stretch", "C–H gerilme": "C–H stretch", "sp² C–H gerilme": "sp² C–H stretch",
+    "sp³ C–H gerilme": "sp³ C–H stretch",
+    "C–H gerilme (Fermi ikilisi ~2720 ve ~2820)": "C–H stretch (Fermi doublet ~2720 and ~2820)",
+    "C≡N gerilme": "C≡N stretch", "C≡C gerilme": "C≡C stretch",
+    "O=C=O asimetrik gerilme": "O=C=O asymmetric stretch", "C=O gerilme": "C=O stretch",
+    "C=O gerilme (molekül içi H-bağı)": "C=O stretch (intramolecular H-bond)", "C=C gerilme": "C=C stretch",
+    "halka gerilme (~1600 ve ~1475)": "ring stretch (~1600 and ~1475)", "N–H bükülme": "N–H bend",
+    "N–O asimetrik gerilme": "N–O asymmetric stretch", "C–H bükülme": "C–H bend",
+    "C–H simetrik bükülme": "C–H symmetric bend", "N–O simetrik gerilme": "N–O symmetric stretch",
+    "C–O gerilme": "C–O stretch", "C–N gerilme": "C–N stretch",
+    "O–H düzlem dışı bükülme (dimer)": "O–H out-of-plane bend (dimer)",
+    "düzlem dışı bükülme (yer değiştirme deseni)": "out-of-plane bend (substitution pattern)",
+    "C–Cl gerilme": "C–Cl stretch",
+}
 
 
 def ir_band_candidates(wavenumber_cm1: float, fwhm_cm1: float | None = None) -> list[IRBand]:
@@ -121,7 +160,7 @@ def find_ir_peaks(
     span = float(np.nanmax(a) - np.nanmin(a)) or 1.0
     idx, props = find_peaks(a, prominence=rel_prominence * span)
     cols = ["wavenumber_cm-1", "absorbance", "transmittance_pct", "fwhm_cm-1", "intensity",
-            "region", "assignment", "alternatives"]
+            "region", "assignment", "alternatives", "assignment_en", "alternatives_en"]
     if len(idx) == 0:
         return pd.DataFrame(columns=cols)
     keep = np.argsort(props["prominences"])[::-1][:max_peaks]
@@ -142,12 +181,15 @@ def find_ir_peaks(
             "region": "parmak izi" if x[i] < FINGERPRINT_BELOW_CM1 else "fonksiyonel grup",
             "assignment": f"{cands[0].group} ({cands[0].vibration})" if cands else "—",
             "alternatives": "; ".join(c.group for c in cands[1:3]),
+            "assignment_en": (f"{GROUP_EN.get(cands[0].group, cands[0].group)} "
+                              f"({VIBRATION_EN.get(cands[0].vibration, cands[0].vibration)})") if cands else "—",
+            "alternatives_en": "; ".join(GROUP_EN.get(c.group, c.group) for c in cands[1:3]),
         })
     df = pd.DataFrame(rows, columns=cols)
     return df.sort_values("wavenumber_cm-1", ascending=False).reset_index(drop=True)
 
 
-def summarize_functional_groups(peaks: pd.DataFrame) -> list[str]:
+def summarize_functional_groups(peaks: pd.DataFrame) -> list[Msg]:
     """Pik tablosundan, birden fazla bantla desteklenen grup yorumlarını çıkarır.
 
     Yalnızca tanısal (diagnostic) kombinasyonlara bakılır; parmak izi bölgesindeki
@@ -169,35 +211,37 @@ def summarize_functional_groups(peaks: pd.DataFrame) -> list[str]:
         & ((w > BROAD_FWHM_CM1) if broad else True)
         & (strong if need_strong else True)))
 
-    out = []
+    out: list[Msg] = []
     carbonyl = has(1650, 1830, need_strong=True)
-    acid = has(2500, 3300, broad=True) and has(1680, 1725, need_strong=True)
+    # Asit C=O alt sınırı 1650: salisilik asitte molekül içi H-bağı C=O'yu ~1655 cm⁻¹'e düşürür.
+    acid = has(2500, 3300, broad=True) and has(1650, 1725, need_strong=True)
     if acid:
-        out.append("Karboksilik asit olası: çok geniş O–H (2500–3300) + C=O (1680–1725 cm⁻¹).")
+        out.append(Msg("ir.acid"))
+        low_co = x[(x >= 1650) & (x < 1675) & strong]
+        if low_co.size:
+            out.append(Msg("ir.acid_hbond", wn=float(low_co.max())))
     elif has(3200, 3550, broad=True):
-        out.append("Geniş O–H bandı (3200–3550 cm⁻¹): alkol/fenol veya su (nem) olası.")
+        out.append(Msg("ir.oh"))
     if acid:
         pass  # C=O zaten asit yorumunda
     elif has(1735, 1750, need_strong=True) and has(1000, 1300, need_strong=True):
-        out.append("Ester olası: C=O ~1740 + güçlü C–O (1000–1300 cm⁻¹).")
+        out.append(Msg("ir.ester"))
     elif has(1665, 1700, need_strong=True) and has(3000, 3100) and has(1450, 1610):
-        out.append("Konjuge (aromatik) karbonil olası: C=O 1665–1700 cm⁻¹ (konjugasyon frekansı "
-                   "düşürür) + aromatik halka; asit O–H ve aldehit C–H yoksa aril keton "
-                   "(ör. asetofenon) en olası.")
+        out.append(Msg("ir.aryl_ketone"))
     elif carbonyl and has(2690, 2850) and has(1720, 1740):
-        out.append("Aldehit olası: C=O ~1730 + aldehit C–H (2700–2850 cm⁻¹).")
+        out.append(Msg("ir.aldehyde"))
     elif carbonyl:
-        out.append("Karbonil (C=O) grubu var (1650–1830 cm⁻¹); tür için çevre bantlara bakın.")
+        out.append(Msg("ir.carbonyl"))
     if has(3000, 3100) and has(1450, 1600):
-        out.append("Aromatik halka olası: =C–H (3000–3100) + halka C=C (1450–1600 cm⁻¹).")
+        out.append(Msg("ir.aromatic"))
     if has(2850, 3000, broad=False) and np.any((x >= 2850) & (x <= 3000) & (w < SHARP_FWHM_CM1)):
-        out.append("Alifatik (sp³) C–H var (2850–3000 cm⁻¹).")
+        out.append(Msg("ir.aliphatic"))
     if has(2210, 2260, need_strong=True):
-        out.append("Nitril (C≡N) olası: 2210–2260 cm⁻¹.")
+        out.append(Msg("ir.nitrile"))
     if has(3300, 3500) and not has(3200, 3550, broad=True):
-        out.append("N–H olası (3300–3500 cm⁻¹, keskin): amin/amid.")
+        out.append(Msg("ir.nh"))
     if has(2330, 2370):
-        out.append("~2350 cm⁻¹: atmosferik CO₂ (arka plan düzeltmesi eksik olabilir), örneğe ait değil.")
+        out.append(Msg("ir.co2"))
     return out
 
 

@@ -17,6 +17,7 @@ from chemlab.analysis import run_uvvis_analysis
 from chemlab.io import read_calibration, read_replicates, read_samples, read_uvvis_spectrum
 from chemlab.plotting import plot_calibration, plot_spectrum
 from chemlab.processing import mask_to_ranges
+from chemlab.i18n import tr_en
 from chemlab.report import ReportInfo, build_uvvis_report, fmt_sci, fmt_with_uncertainty
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "data" / "examples"
@@ -173,14 +174,19 @@ with tab_samp:
 @st.fragment
 def _report_section(res, use_example):
     st.subheader("PDF lab raporu")
+    lang = "en" if st.radio("Rapor dili / Report language", ["English", "Türkçe"], horizontal=True,
+                            key="uvvis_lang") == "English" else "tr"
+    T = lambda tr, en: tr_en(lang, tr, en)  # noqa: E731
     c1, c2 = st.columns(2)
     info = ReportInfo(
-        experiment=c1.text_input("Deney adı", "KMnO₄ tayini" if use_example else ""),
-        analyte=c2.text_input("Analit", "KMnO₄" if use_example else ""),
-        author=c1.text_input("Hazırlayan"),
-        instrument=c2.text_input("Cihaz", "UV-Vis spektrofotometre, 1 cm küvet"),
-        report_date=c1.date_input("Tarih", date.today()).strftime("%d.%m.%Y"),
-        notes=st.text_area("Notlar (isteğe bağlı)"),
+        experiment=c1.text_input(T("Deney adı", "Experiment"), T("KMnO₄ tayini", "Determination of KMnO₄") if use_example else ""),
+        analyte=c2.text_input(T("Analit", "Analyte"), "KMnO₄" if use_example else ""),
+        author=c1.text_input(T("Hazırlayan", "Prepared by")),
+        instrument=c2.text_input(T("Cihaz", "Instrument"), T("UV-Vis spektrofotometre, 1 cm küvet", "UV-Vis spectrophotometer, 1 cm cuvette")),
+        report_date=c1.date_input(T("Tarih", "Date"), date.today()).strftime("%d %B %Y" if lang == "en" else "%d.%m.%Y"),
+        purpose=st.text_area(T("Amaç (isteğe bağlı)", "Purpose (optional)")),
+        notes=st.text_area(T("Tartışma / notlar (isteğe bağlı)", "Discussion (optional)")),
+        language=lang,
     )
     if st.button("PDF oluştur", type="primary"):
         with st.spinner("Rapor hazırlanıyor… (grafikler çiziliyor, birkaç saniye sürebilir)"):
