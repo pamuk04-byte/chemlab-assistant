@@ -22,11 +22,12 @@ lab raporu formatında PDF üreten Python aracı.
 | `chemlab.analysis.spectrum_set` | Spektrum setinden kalibrasyon, bilinmeyenler, **iki bileşenli karışım (Vierordt)** | ✅ |
 | `chemlab.processing.quality` | Güvenilmez bölge tespiti (A > 3, detektör gürültüsü) | ✅ |
 | `chemlab.io.ir`, `chemlab.analysis.ir` | IR: %T/T/A otomatik tanıma, pik bulma, korelasyon tablosundan fonksiyonel grup adayları | ✅ |
-| `views/` | Streamlit sayfaları: Spektrum seti, Tek spektrum, IR, GC / HPLC, Genel kalibrasyon | ✅ |
+| `views/` | Streamlit sayfaları: Spektrum seti, Tek spektrum, IR (+ karşılaştırma), GC / HPLC, Genel kalibrasyon, Optik & TLC | ✅ |
 | `chemlab.analysis.chromatography` | GC/HPLC: Rs (taban ve yarı yükseklik), N, k, α, H, t_R ile tanımlama, koşul karşılaştırması ve otomatik yorum | ✅ |
 | `chemlab.analysis.general_calibration` | Genel kalibrasyon (floresans, AAS, alev fotometresi, ISE/Nernst, HPLC): Mandel doğrusallık testi, standart katma ve matriks etkisi, seyreltme, % hata, % (w/w) | ✅ |
 | `chemlab.presets` | CHEM 335 Exp 3, 4, 5, 7, 9 hazır ayarları | ✅ |
 | `chemlab.i18n` | Türkçe / İngilizce raporlar | ✅ |
+| `chemlab.analysis.optics` | Exp 2: ham şiddetten T ve A, filtre λmax ve EBW · Exp 6: IR pik karşılaştırma · Exp 10: TLC R_f, k, CV | ✅ |
 | Kromatogram dosyasından pik bulma ve alan integrasyonu | | ⏳ |
 
 ## Kurulum
@@ -83,6 +84,23 @@ satırı olabilir; `Wavelength nm.`, `Abs.` gibi sütun adları tanınır). Dosy
 | `KMNO4UNK.txt` | Bilinmeyen KMnO₄ numunesi |
 | `MIXTUREUNK.txt` | Analiti hiçbir standarda uymayan bilinmeyen → karışım analizi |
 
+## CHEM 335 (Enstrümental Analiz Lab) kapsamı
+
+| Deney | Sayfa |
+|---|---|
+| 1 · Beer yasası, KMnO₄ + NiCl₂ karışımı | Spektrum seti (ε tablosu, Vierordt) |
+| 2 · Fiber optik spektrometre | Optik & TLC → Exp 2 |
+| 3 · Floresans (fluoresein) | Genel kalibrasyon → Exp 3 |
+| 4 · Alevli AAS, Cu, standart katma | Genel kalibrasyon → Exp 4 |
+| 5 · Alev fotometresi, Na/K/Ca | Genel kalibrasyon → Exp 5 |
+| 6 · IR, benzoik / salisilik asit | IR (+ karşılaştırma sekmesi) |
+| 7 · ISE, florür | Genel kalibrasyon → Exp 7 (log / Nernst) |
+| 8 · GC, ksilenler | GC / HPLC |
+| 9 · HPLC, kafein | Genel kalibrasyon → Exp 9 |
+| 10 · TLC | Optik & TLC → Exp 10 |
+
+Bütün PDF raporları Türkçe veya İngilizce üretilebilir.
+
 ## Kullanılan formüller
 
 - **Beer-Lambert:** A = ε·b·c → kalibrasyon eğimi S = ε·b
@@ -91,6 +109,8 @@ satırı olabilir; `Wavelength nm.`, `Abs.` gibi sütun adları tanınır). Dosy
 - **Doğrusallık (Mandel):** F = (SS_lin − SS_quad)/(SS_quad/(n − 3)), F(1, n − 3)
 - **Standart katma:** c_E = b/m, s_E = (s_y/x/m)·√(1/n + ȳ²/(m²·Σ(x − x̄)²)), c = c_E·V_balon/V_numune
 - **ISE (Nernst):** E = E⁰ + S·log c, S_teorik = 2.303·RT/(zF) = 59.16/z mV/dekat (25 °C)
+- **Optik (Exp 2):** T = (I − I_dark)/(I₀ − I_dark), A = −log T, EBW = FWHM
+- **TLC:** R_f = leke/cephe, k = (1 − R_f)/R_f, CV = 1/R_f
 - **Kromatografi:** Rs = 1.18·Δt_R/(w½,₁ + w½,₂) = 2·Δt_R/(w₁ + w₂); N = 5.54·(t_R/w½)²; k = (t_R − t_M)/t_M; α = k₂/k₁
 - **IR:** A = 2 − log₁₀(%T); atamalar Pavia / Silverstein korelasyon tablolarından (aday öneri, kesin tanımlama değil)
 - **İki bileşenli karışım (Vierordt):** A(λⱼ) = Σᵢ Sᵢ(λⱼ)·cᵢ, her analitin λmax'ında bir denklem

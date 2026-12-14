@@ -4,19 +4,24 @@ from __future__ import annotations
 from datetime import date
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 
 from chemlab.analysis import analyze_ir
 from chemlab.io import read_ir_spectrum
+from chemlab.analysis.optics import compare_peak_lists
 from chemlab.plotting import plot_ir_spectrum
+from chemlab.plotting.tools_plots import plot_ir_compare
 from chemlab.processing import absorbance_to_transmittance
 from chemlab.i18n import tr_en
 from chemlab.report import ReportInfo, build_ir_report
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "data" / "examples"
 EXAMPLE_FILES = {"Etil asetat (ester)": "ir_ethyl_acetate.csv",
-                 "Benzoik asit (aromatik karboksilik asit)": "ir_benzoic_acid.csv"}
+                 "Benzoik asit (aromatik karboksilik asit)": "ir_benzoic_acid.csv",
+                 "Salisilik asit (o-hidroksibenzoik asit)": "ir_salicylic_acid.csv"}
+NO_COMPARE = "(karşılaştırma yok)"
 Y_LABELS = {"Otomatik": None, "%T (0–100)": "percent_t", "T (0–1)": "fraction_t",
             "Absorbans": "absorbance"}
 
@@ -34,6 +39,12 @@ with st.sidebar:
     smooth = st.slider("Smoothing penceresi (nokta, 0 = kapalı)", 0, 31, 9, 2)
     prom = st.slider("Pik eşiği (absorbans aralığının %'si)", 1, 20, 3) / 100
     max_peaks = st.slider("En fazla pik", 5, 40, 25)
+    st.header("3. Karşılaştırma (Exp 6)")
+    upload_b = st.file_uploader("İkinci IR spektrumu", type=["csv", "txt"], key="ir_b",
+                                help="Ör. benzoik ve salisilik asit, ya da aynı madde için KBr ve ATR.")
+    example_b = st.selectbox("…veya örnek", [NO_COMPARE] + list(EXAMPLE_FILES), index=0,
+                             disabled=upload_b is not None, key="ir_b_ex")
+    tol = st.slider("Pik eşleştirme toleransı (cm⁻¹)", 5, 60, 35)
     n_labels = st.slider("Grafikte etiketlenecek pik", 0, 25, 10)
 
 src = upload if upload is not None else EXAMPLES / EXAMPLE_FILES[example]
@@ -49,7 +60,40 @@ st.caption(f"**{name}**: {len(spectrum)} nokta, "
            f"{spectrum['wavenumber_cm-1'].min():.0f}–{spectrum['wavenumber_cm-1'].max():.0f} cm⁻¹, "
            f"y ekseni: **{[k for k, v in Y_LABELS.items() if v == y_kind][0]}**")
 
-tab_spec, tab_peaks, tab_rep = st.tabs(["📈 Spektrum", "📋 Pikler ve atamalar", "📄 Rapor"])
+src_b = upload_b if upload_b is not None else (EXAMPLES / EXAMPLE_FILES[example_b]
+                                                 if example_b != NO_COMPARE else None)
+tab_list = ["📈 Spektrum", "📋 Pikler ve atamalar"] + (["🔀 Karşılaştırma"] if src_b is not None else []) + ["📄 Rapor"]
+tabs = st.tabs(tab_list)
+tab_spec, tab_peaks, tab_rep = tabs[0], tabs[1], tabs[-1]
+
+if src_b is not None:
+    with tabs[2]:
+        try:
+            spec_b, kind_b = read_ir_spectrum(src_b, y_kind=Y_LABELS[y_choice])
+            res_b = analyze_ir(spec_b, kind_b, smoothing_window=smooth, rel_prominence=prom, max_peaks=max_peaks)
+            name_b = getattr(src_b, "name", Path(str(src_b)).name)
+            offset = st.slider("İkinci spektrumu yukarı kaydır (%T)", 0, 60, 0, 5)
+            st.pyplot(plot_ir_compare((name, spectrum["wavenumber_cm-1"], absorbance_to_transmittance(res.absorbance_smoothed)),
+                                      (name_b, spec_b["wavenumber_cm-1"], absorbance_to_transmittance(res_b.absorbance_smoothed)),
+                                      offset=offset), clear_figure=True)
+            cmp = compare_peak_lists(res.peaks["wavenumber_cm-1"], res_b.peaks["wavenumber_cm-1"], tol)
+            look = lambda peaks, wn: (peaks.set_index("wavenumber_cm-1")["assignment"].get(wn, "—")  # noqa: E731
+                                      if np.isfinite(wn) else "—")
+            st.dataframe(pd.DataFrame({
+                f"{name} (cm⁻¹)": cmp["wn_a"].map(lambda v: f"{v:.0f}" if np.isfinite(v) else "—"),
+                f"{name_b} (cm⁻¹)": cmp["wn_b"].map(lambda v: f"{v:.0f}" if np.isfinite(v) else "—"),
+                "Kayma (cm⁻¹)": cmp["shift_cm-1"].map(lambda v: f"{v:+.0f}" if np.isfinite(v) else "yalnız birinde"),
+                "Atama (1. spektrum)": [look(res.peaks, w) for w in cmp["wn_a"]],
+                "Atama (2. spektrum)": [look(res_b.peaks, w) for w in cmp["wn_b"]],
+            }), hide_index=True, width="stretch")
+            c1, c2 = st.columns(2)
+            c1.markdown(f"**{name}**\n" + "\n".join(f"- {x}" for x in res.summary))
+            c2.markdown(f"**{name_b}**\n" + "\n".join(f"- {x}" for x in res_b.summary))
+            st.caption("Eşleşen piklerdeki kayma, yapısal farkları gösterir: ör. salisilik asitte molekül içi "
+                       "H-bağı C=O bandını benzoik aside göre ~30 cm⁻¹ düşürür. KBr ve ATR karşılaştırmasında "
+                       "ATR'de bağıl şiddetler düşük dalga sayısına doğru artar (nüfuz derinliği λ ile artar).")
+        except Exception as e:
+            st.error(f"İkinci spektrum okunamadı: {e}")
 
 with tab_spec:
     st.pyplot(plot_ir_spectrum(spectrum["wavenumber_cm-1"],

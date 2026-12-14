@@ -15,5 +15,6 @@ nav = st.navigation([
     st.Page("views/ir.py", title="IR", icon="🌈"),
     st.Page("views/chromatography.py", title="GC / HPLC", icon="⚗️"),
     st.Page("views/calibration.py", title="Genel kalibrasyon", icon="📏"),
+    st.Page("views/tools.py", title="Optik & TLC", icon="🔦"),
 ])
 nav.run()
